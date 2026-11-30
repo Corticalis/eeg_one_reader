@@ -26,6 +26,19 @@ set up, because it removes all manual steps.
 First-time setup for a manual app: **Create new app > Deploy without Git**,
 name it (for example `leitor-eeg`, environment `prod`), and upload the zip.
 
+## Checking which version is live
+
+The start screen shows **Versão: dd/mm/yyyy · abc1234** below the source code link.
+`scripts/stamp-version.py` fills it in at deploy time (Amplify build and
+`scripts/build-package.sh`) with the commit date and short hash; the link opens that
+commit on GitHub. Compare it with the latest commit on `main`. If the page still shows
+an older version after a deploy, it is usually the browser cache: reload with
+Cmd+Shift+R (Mac) or Ctrl+Shift+R (Windows). Opening `app/index.html` straight from a
+checkout shows "local (não publicada)".
+
+The stamp lives in plain HTML between `<!--ver-->` markers, outside any script or
+style, so it does not change the CSP hashes.
+
 ## Custom domain
 
 The production domain is `leitoreeg.app`, registered with Amazon Route 53, which

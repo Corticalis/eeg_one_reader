@@ -7,7 +7,11 @@ cd "$(dirname "$0")/.."
 python3 scripts/update-csp-hashes.py --check
 python3 scripts/check-app.py
 rm -rf dist && mkdir -p dist
+# Stamp the version into the packaged copy, then restore the working tree
+cp app/index.html dist/.orig.html
+python3 scripts/stamp-version.py
 cp app/index.html dist/index.html
+mv dist/.orig.html app/index.html
 cp customHttp.yml dist/customHttp.yml
 (cd dist && zip -X -9 -q leitoreeg-amplify.zip index.html && rm index.html)
 echo "Package ready: dist/leitoreeg-amplify.zip and dist/customHttp.yml"
