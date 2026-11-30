@@ -26,6 +26,9 @@ jobs:
       - name: Verify the app loads nothing from the network
         run: python3 scripts/check-app.py
 
+      - name: Run parser tests (synthetic data only)
+        run: node --test tests/*.test.js
+
       - name: Make sure no exam or patient files are tracked
         run: |
           bad=$(git ls-files | grep -Ei '\.(dat|edf|bdf|eeg|vhdr|vmrk|trc|cnt|set|fdt|e|pdf|png|gif|mp4|webm)$' | grep -v '^assets/brand/[^/]*\.png$' || true)

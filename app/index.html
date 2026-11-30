@@ -561,9 +561,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   <canvas id="cv"></canvas>
   <div id="empty">
    <div class="card">
-    <h2>Abra um exame do Neuromap ou um EDF</h2>
+    <h2>Abra um exame do Neuromap, do iCelera ou um EDF</h2>
     <ul class="topics">
      <li><b>Neuromap</b>Arraste a pasta do exame ou selecione juntos os arquivos .EX0, .evt, .fas e .xml.</li>
+     <li><b>iCelera</b>Arraste ou selecione o arquivo .DAT do exame.</li>
      <li><b>EDF</b>Arraste ou selecione um único arquivo .edf.</li>
      <li><b>Processamento local</b>Tudo é lido e processado neste navegador. Nenhum dado do exame é enviado para servidores; o PDF exportado é salvo só no seu dispositivo.</li>
      <li><b>Ferramenta de visualização</b>Não emite laudo nem interpretação diagnóstica.</li>
@@ -744,6 +745,37 @@ function readFas(buf){const u8=new Uint8Array(buf),dv=new DataView(buf),out=[];l
  try{while(p<u8.length-3){let nm,f;[nm,p]=pstr(u8,p);[f,p]=pstr(u8,p);if(!/\.ex\d$/i.test(f))break;const end=dv.getUint16(p,true);p+=2;out.push({t:prev,text:'Fase: '+nm});prev=end}}catch(e){}
  return out}
 
+/* ===== iCelera (WA Tecnologia) .DAT =====
+ Cabeçalho ASCII de largura fixa + int16 LE em registros de 1 s (n amostras do canal 1, depois do canal 2...).
+ Canais a partir do byte 411, 47 bytes cada: código(4) ref(4) amostras(4) rótulo(16) tipo(4) sigla(15).
+ Escala: 0,055 µV por unidade, medida contra a impressão do próprio software (barra de 75 µV, r > 0,98 em 18 canais).
+ O iCelera desenha o valor gravado positivo para cima; aqui o negativo fica para cima (convenção do EEG), então o sinal é invertido para o traçado ficar igual ao do iCelera. */
+const IC_UV=-0.055,IC_CH0=411,IC_CW=47;
+function isICelera(u8){if(u8.length<IC_CH0+IC_CW)return false;const h=td.decode(u8.subarray(0,IC_CH0+IC_CW));
+ return /^WA TECNOLOGIA/.test(h)&&/^\s*-?\d+\s+-?\d+\s+\d+\s*$/.test(h.slice(IC_CH0,IC_CH0+12))}
+function parseICelera(buf){
+ const u8=new Uint8Array(buf),L=u8.length,s=(o,n)=>td.decode(u8.subarray(o,Math.min(L,o+n))).trim();
+ if(!isICelera(u8))throw new Error('Arquivo .DAT não parece ser do iCelera');
+ const ch=[];for(let o=IC_CH0;o+28<=L;o+=IC_CW){const code=s(o,4),ref=s(o+4,4),n=s(o+8,4);
+  if(!/^-?\d+$/.test(code)||!/^-?\d+$/.test(ref)||!/^\d+$/.test(n))break;ch.push({code:+code,n:+n,label:s(o+12,16),type:+s(o+28,4),sig:s(o+32,15)})}
+ if(!ch.length)throw new Error('Não encontrei os canais no .DAT do iCelera');
+ const rl=ch.reduce((a,c)=>a+c.n,0)*2,nr=parseInt(s(395,8))||0,warn=[];
+ let h0=IC_CH0+ch.length*IC_CW-1;
+ const fit=Math.floor((L-h0)/rl),recs=nr>0?Math.min(nr,fit):fit;
+ if(nr>fit)warn.push(`cabeçalho indica ${nr} s, arquivo tem ${fit} s`);
+ if(s(16,8)!=='1.0')warn.push('versão '+s(16,8));
+ if((L-h0)-recs*rl>4096)warn.push('sobra no fim do arquivo');
+ const dv=new DataView(buf),sig=[];let off=0;
+ for(const c of ch){const fs=c.n,d=new Float32Array(c.n*recs);
+  for(let r=0;r<recs;r++){let p=h0+r*rl+off;for(let i=0;i<c.n;i++,p+=2)d[r*c.n+i]=dv.getInt16(p,true)*IC_UV}
+  off+=c.n*2;sig.push({label:c.label,unit:'µV',fs,data:d})}
+ const dt=/(\d\d)\/(\d\d)\/(\d{4})\s*(\d\d):(\d\d):(\d\d)/.exec(s(172,20));
+ const start=dt?new Date(+dt[3],+dt[2]-1,+dt[1],+dt[4],+dt[5],+dt[6]):new Date(2000,0,1);
+ const sx=s(161,1).toUpperCase(),hsex=sx==='F'?'Feminino':sx==='M'?'Masculino':'';
+ const hb=/^\d\d\/\d\d\/\d{4}$/.test(s(385,10))?s(385,10):'';
+ return {name:s(50,100),start,dur:recs,signals:sig,ann:[],src:'iCelera',warn:warn.join('; '),hsex,hbirth:hb}
+}
+
 function nmPair(l){const [a,b]=l.trim().split('-').map(x=>(x||'').trim().toUpperCase()),R=/^(RF|ABS|REF)$/;
  if(R.test(b))return [canon(a)];if(R.test(a))return [canon(b)];if(/^(CAR|MED|AVG|LAR)$/.test(b))return [canon(a),'AVG'];return [canon(a),canon(b)]}
 function parseMontDAT(buf){const u8=new Uint8Array(buf),dv=new DataView(buf),out=[];let p=4;
@@ -786,7 +818,7 @@ function qeeg(rec,opt={}){
  for(let k=1;k<K;k++){const f=k*df;if(f<6||f>13)continue;let s=0;for(const i of post)s+=A[i][k];if(s>pv){pv=s;pk=f}}
  return {n,rej,mode,abs,rel,chs,peak:pk,ref:ears?'A1+A2':'sem A1/A2'}
 }
-if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,readEvt,readFas,buildMontage,derive,applyFilters,canon};return}
+if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,parseICelera,isICelera,readEvt,readFas,buildMontage,derive,applyFilters,canon};return}
 /* ===== DEMO sintético ===== */
 function demo(){
  const fs=256,T=120,N=fs*T,names='FP1 FP2 F7 F3 FZ F4 F8 T3 C3 CZ C4 T4 T5 P3 PZ P4 T6 O1 O2 A1 A2'.split(' ');
@@ -890,13 +922,15 @@ async function openFiles(list,pick){const fs=[...list];if(!fs.length)return;
  const base=f=>f.name.replace(/\.[^.]+$/,'').toLowerCase(),exs=fs.filter(f=>/\.ex\d$/i.test(f.name)&&f.size>1000);
  if(!pick&&exs.length>1){const box=$('empty');box.hidden=false;box.querySelector('.card').innerHTML='<h2>Escolha o exame</h2><p>Esta pasta tem '+exs.length+' exames.</p><div id="exlist" class="row" style="flex-direction:column;align-items:stretch"></div>';
   exs.sort((a,b)=>a.name.localeCompare(b.name)).forEach((f,i)=>{const b=document.createElement('button');b.textContent=(isAnon()?'Exame '+(i+1):f.name.replace(/\.ex\d$/i,''))+'  ·  '+(f.size/1e6).toFixed(1)+' MB';b.style.textAlign='left';b.onclick=()=>openFiles(fs,f);$('exlist').append(b)});$('meta').textContent='Pasta com vários exames';return}
- const ex=pick||exs[0];
- if(!ex&&!fs.some(f=>/\.(edf|bdf|rec)$/i.test(f.name))){$('meta').textContent='Não achei .EX0 nem .EDF. Recebi: '+fs.slice(0,8).map(f=>f.name).join(', ')+(fs.length>8?'…':'');return}
+ const ex=pick||exs[0];let ice=null;
+ if(!ex)for(const f of fs.filter(f=>/\.dat$/i.test(f.name)&&f.size>IC_CH0+IC_CW))if(isICelera(new Uint8Array(await f.slice(0,IC_CH0+IC_CW).arrayBuffer()))){ice=f;break}
+ if(!ex&&!ice&&!fs.some(f=>/\.(edf|bdf|rec)$/i.test(f.name))){$('meta').textContent='Não achei .EX0, .DAT do iCelera nem .EDF. Recebi: '+fs.slice(0,8).map(f=>f.name).join(', ')+(fs.length>8?'…':'');return}
  try{let r,nm,xml='';
   if(ex){const b=base(ex),pick=re=>fs.find(f=>base(f)===b&&re.test(f.name))||fs.find(f=>re.test(f.name));
    const e=pick(/\.evt$/i),fa=pick(/\.fas$/i),xm=pick(/\.xml$/i);xml=xm?await xm.text():'';
    r=parseEX0(await ex.arrayBuffer(),{evt:e&&await e.arrayBuffer(),fas:fa&&await fa.arrayBuffer(),xml});nm=ex.name;
    const ff=pick(/\.fft$/i);if(ff){const ep=readFFT(await ff.arrayBuffer());const ok=ep.filter(x=>x.t<r.dur&&r.clock(x.t).toTimeString().slice(0,8)===x.clk);r.fft=ok.length===ep.length&&ok.length?ok.map(x=>x.t):[];if(ep.length&&!r.fft.length)setTimeout(()=>flash('O .fft não é deste exame: mapa em modo automático'),400)}}
+  else if(ice){r=parseICelera(await ice.arrayBuffer());nm=ice.name}
   else{const f=fs.find(f=>/\.(edf|bdf|rec)$/i.test(f.name))||fs[0];r=parseEDF(await f.arrayBuffer());nm=f.name}
   if(!r.signals.length)throw new Error('Sem canais de sinal');
   const tag=t=>{const m=new RegExp(`<${t}>([^<]*)</${t}>`).exec(xml);return m?m[1].trim():''};r.sex=tag('Sexo')||r.hsex||'';r.birth=tag('DataNasc')||r.hbirth||'';r.age=tag('Idade');if(!r.age&&r.birth){const [d,m,y]=r.birth.split('/').map(Number),st=r.start;let a=st.getFullYear()-y;if(st.getMonth()+1<m||(st.getMonth()+1===m&&st.getDate()<d))a--;r.age=String(a)}
