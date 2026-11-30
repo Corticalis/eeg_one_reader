@@ -10,13 +10,21 @@ patient data ever leaves the user's device.
 
 ## What it does
 
-- Opens EEG exams (`.dat`) and a built-in synthetic example.
+- Opens EEG exams from Neuromap/Neurotec (`.EX0`), BW/Neurovirtual (`.eeg`),
+  iCelera (`.DAT`) and EDF, plus a built-in synthetic example.
+- Lets the user hide a noisy channel by clicking its name (switching montage
+  and back restores it) and choose which grid lines to show.
 - Displays the tracing with keyboard shortcuts, annotations (kept in memory
   only) and a qEEG view for visualization.
 - Records selected screens and exports them as a PDF that physicians can take
   to Corticalis to write their report.
 - An **Anonymize** switch (key `N`) hides patient name, file name, birth date
   and exam date on screen and in the PDF.
+- **Export anonymized** writes an EDF without patient data, or a single HTML
+  "case" file that opens the tracing directly (also on phones) in a
+  view-only mode, for teaching and case discussion.
+- A first-run notice and a fixed footer state that this is a study tool that
+  does not generate reports.
 - A **Clear data** button removes everything stored by the app.
 
 ## What it deliberately does not do
