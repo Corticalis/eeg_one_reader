@@ -7,6 +7,7 @@ frontend:
       commands:
         - python3 scripts/update-csp-hashes.py --check
         - python3 scripts/check-app.py
+        - python3 scripts/stamp-version.py
   artifacts:
     baseDirectory: app
     files:
