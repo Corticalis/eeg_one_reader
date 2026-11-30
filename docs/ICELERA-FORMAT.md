@@ -1,8 +1,8 @@
 # iCelera `.DAT` format notes
 
 The iCelera EEG (WA Tecnologia, Brazil) stores each exam as a `.DAT` file plus a
-Microsoft Access `.mdb` file with the same base name. The reader currently opens the
-`.DAT` file only. These notes were derived by inspecting exam files; no vendor
+Microsoft Access `.mdb` file with the same base name. The reader takes the signal
+from the `.DAT` and the page times and recording modes from the `.mdb`. These notes were derived by inspecting exam files; no vendor
 software was decompiled or disassembled.
 
 ## `.DAT` layout
@@ -45,11 +45,36 @@ The file does not store a calibration factor. Fitting the traces of a vendor pri
 channel). The vendor draws positive stored values upward; the reader draws negative
 up, so samples are multiplied by −0.055 to look the same as in the vendor software.
 
+## `.mdb` (Access 2000+, Jet 4)
+
+The app has a small built-in Jet 4 reader (`readMDB`). It does not use the system
+catalog: it finds each table by its column names on the table-definition pages and
+collects its rows from the data pages that point back to that definition. Indexes,
+long memo and OLE values are not read.
+
+Tables used:
+
+- `tbl_Paginas`: one row per 1-second page (`NumPag`, 0-based). `Horario` is the wall
+  time (time of day only), `TickIni` a millisecond counter, `CodAtribGrav` the
+  recording mode, `FreqFoto` the photic frequency.
+- `tbl_CadAtribGrav`: names of the recording modes (eyes open, eyes closed, photic
+  stimulation, hyperventilation, sleep...).
+- `tbl_DadosExame`: `DuracaoPagina` (page length in seconds, 1 so far) and
+  `PosInicio` (1-based offset of the signal in the `.DAT`).
+
+How the reader uses them:
+
+- The exam starts at the `Horario` of page 0, which can differ from the `.DAT` header
+  time (39 seconds later in the sample exam).
+- When `TickIni` jumps more than 1.5 s between pages, the recording was paused. The
+  clock skips that time and a "Pausa N s" event is added.
+- Each change of `CodAtribGrav` adds an event with the mode name, and each change to a
+  non-zero `FreqFoto` adds "Foto N Hz".
+
+On the sample exam the resulting times and events match the vendor's own event list.
+Without the `.mdb`, the reader falls back to the header time and shows a notice.
+
 ## Known gaps
 
-- The header time can be earlier than the first recorded page. In the sample exam the
-  `.mdb` (`tbl_Paginas.Horario`) puts page 1 at 39 seconds after the header time, so
-  clock times shown by the reader may be offset by that amount.
-- Recording states (eyes open/closed, photic stimulation with frequency,
-  hyperventilation) are stored per second in the `.mdb` (`tbl_Paginas.CodAtribGrav`,
-  `tbl_CadAtribGrav`, `FreqFoto`) and are not read yet.
+- `tbl_Eventos` and `tbl_Comentarios` (events and comments marked by the user in the
+  vendor software) are not read yet; the sample exam had none.
