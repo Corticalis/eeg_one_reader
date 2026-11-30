@@ -102,7 +102,9 @@ default branch, empty bypass list):
 
 ## 6. After publishing
 
-- AGPL section 13: the site should link to its source code. Add a "Código-fonte"
-  link to the new repository in the start-screen credits.
+- AGPL section 13: the site links to its source code from the start-screen
+  credits ("Código aberto (AGPL-3.0): GitHub" →
+  https://github.com/Corticalis/eeg_one_reader). Keep that link if the
+  repository moves.
 - Update links in `README.md` and `docs/DEPLOYMENT.md` if anything still points
   to the old repository.
