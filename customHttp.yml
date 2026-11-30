@@ -12,7 +12,7 @@ customHeaders:
         value: >-
           default-src 'none';
           script-src 'sha256-mMzxeqEMILsTAXYmGPzJtqs6Tn8mtgcdZNC0EVTfOHU=' 'sha256-Gbx6sHznd7wHg5jfOypMijh59cVqZNmWSCHn72eLB+o=';
-          style-src 'sha256-oJDU+8YSdEnitSyEFlhpHrMWqiRbH5+51cX9lGeY3Ik=';
+          style-src 'sha256-JuTFv9JXNKlqLEzBjUkkPDuj5MbddWfAuFmSNB1NU5Q=';
           style-src-attr 'unsafe-inline';
           img-src 'self' data: blob:;
           font-src 'self' data:;
