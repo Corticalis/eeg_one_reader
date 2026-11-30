@@ -131,8 +131,12 @@ details{margin-top:6px}summary{cursor:pointer;margin-bottom:8px}
 code{font:13px "IBM Plex Mono",monospace}
 .cort{font-weight:600;color:var(--accent)}
 @media(max-width:760px){.lg,.mg,.r3{grid-template-columns:minmax(0,1fr)}}
+/* modo caso: só visualização, para compartilhar */
+.caso #opendir,.caso #open,.caso #inst,.caso #pg,.caso #mp,.caso #ann,.caso #msr,.caso #anonbtn,.caso #montbtn,.caso #laudo,.caso aside .add,.caso #empty,.caso label.c:has(#pxmm){display:none!important}
+.caso h1 b::after{content:' · caso para estudo';font-weight:400;font-size:.75em;color:var(--mute)}
+@media(max-width:760px){.caso header{padding:6px 10px;gap:6px}.caso h1{font-size:15px}.caso #meta{font-size:11px;white-space:normal}.caso .bar{gap:4px 8px;padding:6px 10px;font-size:12px}.caso .bar select,.caso .bar button{font-size:12px;padding:3px 6px;min-height:0}.caso aside{max-height:110px}.caso #view{min-height:72vh}}
 @media(max-width:760px){main{flex-direction:column}aside{width:auto;border-left:0;border-top:1px solid var(--line);max-height:200px}#view{min-height:55vh}body{overflow:auto}html,body{height:auto}}
-</style>
+.aviso{background:color-mix(in srgb,#e0a100 14%,transparent);border-left:3px solid #e0a100;padding:8px 10px;border-radius:6px;margin:8px 0}.aviso-rod{margin-left:auto;font-size:11px;opacity:.65;white-space:nowrap}#dlgAviso{max-width:520px}#dlgAviso li{margin:4px 0}@media (max-width:700px){.aviso-rod{display:none}}</style>
 <script>/** @license
  *
  * jsPDF - PDF Document creation from JavaScript
@@ -542,7 +546,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
  <button id="wipe" title="Apaga montagens, preferências e qualquer dado salvo por este leitor neste navegador">Limpar dados</button>
  <button id="opendir">Abrir pasta</button>
  <button id="open" class="pri open">Abrir exame</button>
- <input id="file" type="file" multiple hidden>
+ <input id="file" type="file" multiple hidden accept=".EX0,.ex0,.EX1,.ex1,.eeg,.EEG,.DAT,.dat,.edf,.EDF,.bdf,.BDF">
  <input id="dir" type="file" webkitdirectory hidden>
 </header>
 <div class="bar">
@@ -552,20 +556,22 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
  <label class="c">FBaixa <select id="lff"></select></label>
  <label class="c">FAlta <select id="hff"></select></label>
  <label class="c">Notch <select id="notch"><option value="0">desl.</option><option value="60" selected>60 Hz</option><option value="50">50 Hz</option></select></label>
- <label class="c" title="Calibração da tela: pixels por milímetro">px/mm <input id="pxmm" type="number" step="0.01" min="1" max="20"></label>
+ <label class="c" title="Linhas de tempo do papel">Grade <select id="grid"><option value="3">fina + 1 s</option><option value="2">só 1 s</option><option value="1">só fina</option><option value="0">sem grade</option></select></label><label class="c" title="Calibração da tela: pixels por milímetro">px/mm <input id="pxmm" type="number" step="0.01" min="1" max="20"></label>
  <span class="grp"><button id="home" aria-label="Início do exame" title="Início (Home ou ⌘←)">⏮</button><button id="prev" aria-label="Página anterior (seta ←)" title="Página anterior (←)">◀<kbd class="k">←</kbd></button><button id="next" aria-label="Próxima página (seta →)" title="Próxima página (→)"><kbd class="k" style="margin:0 7px 0 0">→</kbd>▶</button></span>
- <span class="sp"></span><span class="grp"><button id="pg" title="Grava a página atual para o PDF (tecla G)"><span class="lb">Gravar página</span><kbd class="k">G</kbd></button><button id="ann" class="tog" title="Clique no traçado e digite a anotação (tecla A; Esc sai)"><span class="lb">Anotar</span><kbd class="k">A</kbd></button><button id="msr" class="tog" title="Clique e arraste sobre a onda (tecla R; Esc sai)"><span class="lb">Medir</span><kbd class="k">R</kbd></button><button id="mp" class="tog" title="Clique no traçado marca/desmarca épocas de 2 s para o mapa (tecla S; Esc sai)"><span class="lb">Épocas do mapa</span><kbd class="k">S</kbd></button><button id="evtog" title="Mostrar/ocultar eventos (tecla E)"><span class="lb">Eventos</span><kbd class="k">E</kbd></button></span><button id="montbtn">Montagens</button><button id="mapbtn" hidden></button><button id="laudo" class="pri exp">Exportar telas</button>
+ <span class="sp"></span><span class="grp"><button id="pg" title="Grava a página atual para o PDF (tecla G)"><span class="lb">Gravar página</span><kbd class="k">G</kbd></button><button id="ann" class="tog" title="Clique no traçado e digite a anotação (tecla A; Esc sai)"><span class="lb">Anotar</span><kbd class="k">A</kbd></button><button id="msr" class="tog" title="Clique e arraste sobre a onda (tecla R; Esc sai)"><span class="lb">Medir</span><kbd class="k">R</kbd></button><button id="mp" class="tog" title="Clique no traçado marca/desmarca épocas de 2 s para o mapa (tecla S; Esc sai)"><span class="lb">Épocas do mapa</span><kbd class="k">S</kbd></button><button id="evtog" title="Mostrar/ocultar eventos (tecla E)"><span class="lb">Eventos</span><kbd class="k">E</kbd></button></span><button id="anonbtn" title="Exportar o exame sem dados do paciente: EDF anônimo ou caso para compartilhar">Exportar anônimo</button><button id="montbtn">Montagens</button><button id="mapbtn" hidden></button><button id="laudo" class="pri exp">Exportar telas</button>
 </div>
 <main>
  <div id="view">
   <canvas id="cv"></canvas>
   <div id="empty">
    <div class="card">
-    <h2>Abra um exame do Neuromap, do iCelera ou um EDF</h2>
+    <h2>Abra um exame do Neuromap, do BW, do iCelera ou um EDF</h2>
     <ul class="topics">
      <li><b>Neuromap</b>Arraste a pasta do exame ou selecione juntos os arquivos .EX0, .evt, .fas e .xml.</li>
+     <li><b>BW / Neurovirtual</b>Selecione o arquivo .eeg (junto da pasta _ScoringData, se houver, para trazer os eventos).</li>
      <li><b>iCelera</b>Arraste ou selecione o arquivo .DAT do exame.</li>
      <li><b>EDF</b>Arraste ou selecione um único arquivo .edf.</li>
+     <li><b>Canal com artefato</b>Clique no nome do canal para ocultá-lo; trocar de montagem e voltar restaura.</li>
      <li><b>Processamento local</b>Tudo é lido e processado neste navegador. Nenhum dado do exame é enviado para servidores; o PDF exportado é salvo só no seu dispositivo.</li>
      <li><b>Ferramenta de visualização</b>Não emite laudo nem interpretação diagnóstica.</li>
     </ul>
@@ -597,6 +603,16 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
  <textarea id="mtxt" rows="14" placeholder="Fp1-F7&#10;F7-T3&#10;T3-T5&#10;..."></textarea>
  <div class="row"><button id="mcopy">Copiar da montagem atual</button><button id="mdel">Excluir</button><button id="msave" class="pri">Salvar</button></div></div></div>
 </div></div>
+<div class="dlg" id="dlgA" hidden><div class="box">
+ <h3>Exportar exame anonimizado <button id="Aclose" aria-label="Fechar">✕</button></h3>
+ <p class="mut">Gera uma cópia em EDF+ (abre em qualquer leitor de EEG) sem nome, nascimento e dados de cadastro. O traçado fica idêntico. O exame original não é alterado.</p>
+ <label>Código do exame <input id="Acode" type="text"></label>
+ <label class="ck"><input type="checkbox" id="Asex" checked> Manter sexo e idade (em anos)</label>
+ <label class="ck"><input type="checkbox" id="Adate"> Manter data e hora do exame</label>
+ <label class="ck"><input type="checkbox" id="Aev" checked> Incluir eventos, fases e anotações</label>
+ <p class="mut" id="Ainfo"></p>
+ <div class="row"><button id="Acaso" title="Para grupos e aulas: abre o exame, troca montagem, filtro e sensibilidade, mas sem laudo, mapa ou edição. Mais leve e adaptado ao celular">Exportar caso (só visualização)</button><button id="Ahtml" title="Um único arquivo .html com o leitor e o exame: quem recebe dá dois cliques e o traçado já abre">Exportar HTML já aberto</button><button id="Ago" class="pri">Exportar EDF anônimo</button></div>
+</div></div>
 <div class="dlg" id="dlgL" hidden><div class="box wide">
  <h3>Exportar telas e mapa (PDF) <button id="Lclose" aria-label="Fechar">✕</button></h3>
  <div class="r3" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr)"><label>Paciente <input id="Lpac" type="text" autocomplete="off"></label><label>Data do exame <input id="Ldat" type="text" autocomplete="off"></label></div>
@@ -614,12 +630,22 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
   </div>
  </div>
 </div></div>
+<dialog id="dlgAviso"><h3>Antes de usar</h3><ul>
+<li>Este leitor é uma <b>ferramenta de estudo e ensino</b>, em versão beta.</li>
+<li><b>Não gera laudo</b>, não é dispositivo médico e não tem registro na Anvisa.</li>
+<li>Não substitui o software oficial do aparelho. O laudo deve ser feito e conferido no sistema oficial.</li>
+<li>A interpretação do exame é sempre do médico. Mapas quantitativos têm caráter ilustrativo.</li>
+<li>Tudo roda neste computador: nenhum exame é enviado para a internet.</li>
+</ul><div class="row" style="justify-content:flex-end"><button class="pri" id="avisoOk">Li e concordo</button></div></dialog>
 <footer>
  <input id="tl" type="range" min="0" max="0" step="0.1" value="0" aria-label="Posição no exame">
  <div id="stat">—</div>
+ <span class="aviso-rod">Material de estudo · não é laudo</span>
 </footer>
 <script>
 (()=>{
+/* cópia limpa da própria página, para exportar o leitor com o exame embutido */
+const SRC0=(()=>{try{const d=document.documentElement.cloneNode(true),x=d.querySelector('#eegx');if(x){if(x.nextSibling&&x.nextSibling.nodeType===3)x.nextSibling.remove();x.remove()}return '<!DOCTYPE html>\n'+d.outerHTML}catch(e){return ''}})();
 /* ===== CORE (sem DOM) ===== */
 const td=new TextDecoder('latin1');
 function parseEDF(buf){
@@ -656,7 +682,7 @@ function parseEDF(buf){
 }
 const ALIAS={T7:'T3',T8:'T4',P7:'T5',P8:'T6'};
 const EEGSET=new Set('FP1 FP2 FPZ F7 F3 FZ F4 F8 T3 C3 CZ C4 T4 T5 P3 PZ P4 T6 O1 OZ O2 A1 A2 T1 T2 F9 F10 T9 T10 P9 P10 AF3 AF4 FC1 FC2 FC5 FC6 CP1 CP2 CP5 CP6 PO3 PO4'.split(' '));
-function canon(l){let x=l.toUpperCase().replace(/^(EEG|EOG|POL)\s+/,'').trim();x=x.split(/[-\s]/)[0];return ALIAS[x]||x}
+function canon(l){let x=l.toUpperCase().replace(/^((EEG|EOG|POL)\s+)+/,'').trim();x=x.split(/[-\s]/)[0];return ALIAS[x]||x}
 function pretty(c){return c.replace(/^FP/,'Fp').replace(/Z$/,'z')}
 const P=a=>a.split(' ').map(x=>x.split('-'));
 const NMDEF={"DUPLA-BANANA":[["FP1","F7"],["F7","T3"],["T3","T5"],["T5","O1"],["FP2","F8"],["F8","T4"],["T4","T6"],["T6","O2"],["FP1","F3"],["F3","C3"],["C3","P3"],["P3","O1"],["FP2","F4"],["F4","C4"],["C4","P4"],["P4","O2"],["FZ","CZ"],["CZ","PZ"]],"MONTAGEM 4A":[["FP1","CZ"],["FP2","CZ"],["F3","CZ"],["F4","CZ"],["C3","CZ"],["C4","CZ"],["P3","CZ"],["P4","CZ"],["F7","CZ"],["F8","CZ"],["T3","CZ"],["T4","CZ"],["T5","CZ"],["T6","CZ"],["O1","CZ"],["O2","CZ"],["FZ","A1"],["PZ","A1"],["FZ","A2"],["PZ","A2"],["CA1"]],"MONTAGEM 3A":[["A2","T4"],["T4","C4"],["C4","CZ"],["CZ","C3"],["C3","T3"],["T3","A1"],["A2","T6"],["T6","P4"],["P4","PZ"],["PZ","P3"],["P3","T5"],["T5","A1"],["A2","F8"],["F8","F4"],["F4","FZ"],["FZ","F3"],["F3","F7"],["F7","A1"],["O2","CZ"],["O1","CZ"],["A1"]],"MONTAGEM 5A":[["F3","C3"],["C3","P3"],["P3","O1"],["FP1","F7"],["F7","T3"],["T3","T5"],["T5","O1"],["F4","C4"],["C4","P4"],["P4","O2"],["FP2","F8"],["F8","T4"],["T4","T6"],["T6","O2"],["FZ","CZ"],["CZ","PZ"],["F3","FZ"],["FZ","F4"],["C3","CZ"],["CZ","C4"],["P3","PZ"]],"26 canais":[["FP1"],["FP2"],["F3"],["F4"],["F7"],["F8"],["C3"],["C4"],["T3"],["T4"],["P3"],["P4"],["T5"],["T6"],["O1"],["O2"],["FZ"],["CZ"],["PZ"],["OZ"],["A1"]],"MONTAGEM 2A":[["FP1","A1"],["F7","A1"],["T3","A1"],["T5","A1"],["FP2","A2"],["F8","A2"],["T4","A2"],["T6","A2"],["F3","A1"],["C3","A1"],["P3","A1"],["O1","A1"],["F4","A2"],["C4","A2"],["P4","A2"],["O2","A2"],["FZ","CZ"],["CZ","PZ"],["F7","CZ"],["F8","CZ"],["CA2"]]};
@@ -708,6 +734,28 @@ function applyFilters(x,fs,lff,hff,notch){
 
 /* ===== Neurotec / Neuromap .EX0 ===== */
 const NT_CH='Fp1 Fp2 F3 F4 F7 F8 C3 C4 T3 T4 P3 P4 T5 T6 O1 O2 Fz Cz Pz Oz A1 A2 CA1 CA2 CA3 DC'.split(' ');
+/* ===== BW / Neurovirtual (.eeg) — formato decifrado a partir de exames reais e validado contra o EDF exportado pelo BW ===== */
+const BW_CH=[['Fp1',0],['Fp2',1],['F3',2],['F4',3],['C3',4],['C4',5],['P3',6],['P4',7],['O1',8],['O2',9],['F7',12],['F8',13],['T3',14],['T4',15],['T5',16],['T6',17],['Fz',22],['Cz',23],['Pz',24],['A1',20],['A2',21],['X1',26],['X2',27],['X3',28],['X4',29],['X5',30],['X6',31],['X7',32],['X8',33]];
+function isBW(buf){if(buf.byteLength<400)return false;const dv=new DataView(buf),hs=dv.getUint16(0,true);if(hs<64||hs>4096)return false;const fs=dv.getUint16(hs-10,true),nw=dv.getUint16(hs-8,true);if(!fs||!nw||fs>5000||nw>512)return false;const bs=16+fs*nw*2;return (buf.byteLength-hs)%bs===0}
+function parseBW(buf,x={}){
+ const u8=new Uint8Array(buf),dv=new DataView(buf),hs=dv.getUint16(0,true),fs=dv.getUint16(hs-10,true),nw=dv.getUint16(hs-8,true),BS=16+fs*nw*2,nb=Math.floor((u8.length-hs)/BS);
+ const warn=[];if(nw!==57)warn.push(`${nw} valores por amostra (esperado 57)`);{const hn=dv.getUint32(hs-4,true);if(hn>nb)warn.push(`arquivo incompleto: ${nb} de ${hn} segundos — copie de novo do computador do BW`)}
+ const keepX={};if(x.mont){const m=new Uint8Array(x.mont),ps=p=>{const n=m[p];if(!n||n>16||p+1+n>m.length)return null;const s=td.decode(m.subarray(p+1,p+1+n));return /^[\x20-\x7e]+$/.test(s)?[s.trim(),p+1+n]:null};
+  for(let p=0;p<m.length-6;p++){const a=ps(p);if(!a)continue;const b=ps(a[1]);if(!b||!/^X\d$/.test(b[0]))continue;const c=ps(b[1]);if(!c)continue;
+   if(/^REF/.test(c[0]))keepX[b[0]]=a[0];else{keepX[b[0]]=keepX[b[0]]||b[0];if(/^X\d$/.test(c[0]))keepX[c[0]]=keepX[c[0]]||c[0]}}}
+ const G=1e5/1048576,N=nb*fs,cols=BW_CH.filter(([l,c])=>c<nw&&(!/^X\d$/.test(l)||keepX[l])).map(([l,c])=>[keepX[l]||l,c]);
+ const sig=cols.map(([label,c])=>({c,label,unit:'µV',fs,data:new Float32Array(N)}));
+ const ts=[];let i=0;
+ for(let k=0;k<nb;k++){const o=hs+k*BS;ts.push(dv.getFloat64(o,true));for(let f=0;f<fs;f++,i++){const p=o+16+f*nw*2;for(const g of sig)g.data[i]=dv.getInt16(p+2*g.c,true)*G}}
+ const ann=[],pz=[];let extra=0;
+ for(let k=1;k<nb;k++){const gap=(ts[k]-ts[k-1])*86400-1;if(gap>2.5){ann.push({t:k,text:`Pausa ${Math.round(gap)} s`});extra+=gap;pz.push([k,extra])}}
+ const t0=oleDate(ts[0]).getTime(),clock=t=>{let e=0;for(const [k,v] of pz){if(k<=t)e=v;else break}return new Date(t0+(t+e)*1000)};
+ if(x.evxml){const re=/<Label>([^<]*)<\/Label>\s*<SecSel>(\d+)<\/SecSel>\s*<Sample>(\d+)<\/Sample>/g;let m;while((m=re.exec(x.evxml))){const t=+m[2]+(+m[3])/fs+1;if(t<N/fs)ann.push({t,text:m[1].trim()||'Evento'})}}
+ const txt=(o,n)=>td.decode(u8.subarray(o,o+n)).split('\0')[0].trim();
+ const name=[txt(6,31),txt(37,46)].filter(Boolean).join(' ');
+ const bm=/(\d{2})-(\d{2})-(\d{4})/.exec(txt(83,25)),sx=String.fromCharCode(u8[108]);
+ return {name,start:new Date(t0),dur:N/fs,signals:sig,ann:ann.sort((a,b)=>a.t-b.t),src:'BW',clock,warn:warn.join('; '),hsex:sx==='F'?'Feminino':sx==='M'?'Masculino':'',hbirth:bm?`${bm[1]}/${bm[2]}/${bm[3]}`:''}
+}
 function oleDate(d){const u=new Date(Date.UTC(1899,11,30)+Math.round(d*864e5));return new Date(u.getUTCFullYear(),u.getUTCMonth(),u.getUTCDate(),u.getUTCHours(),u.getUTCMinutes(),u.getUTCSeconds())}
 function parseEX0(buf,x={}){
  const u8=new Uint8Array(buf),dv=new DataView(buf),L=u8.length;
@@ -818,7 +866,7 @@ function qeeg(rec,opt={}){
  for(let k=1;k<K;k++){const f=k*df;if(f<6||f>13)continue;let s=0;for(const i of post)s+=A[i][k];if(s>pv){pv=s;pk=f}}
  return {n,rej,mode,abs,rel,chs,peak:pk,ref:ears?'A1+A2':'sem A1/A2'}
 }
-if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,parseICelera,isICelera,readEvt,readFas,buildMontage,derive,applyFilters,canon};return}
+if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,parseICelera,isICelera,isBW,parseBW,readEvt,readFas,buildMontage,derive,applyFilters,canon};return}
 /* ===== DEMO sintético ===== */
 function demo(){
  const fs=256,T=120,N=fs*T,names='FP1 FP2 F7 F3 FZ F4 F8 T3 C3 CZ C4 T4 T5 P3 PZ P4 T6 O1 O2 A1 A2'.split(' ');
@@ -852,13 +900,14 @@ opt($('sens'),[1,2,3,5,7,10,15,20,30,50,70,100,150,200],store.get('sens',10));
 opt($('page'),[5,10,15,20,30,60],store.get('page',10),v=>v+' s');
 opt($('lff'),[0,0.1,0.3,0.5,0.53,1,1.6,5],store.get('lff',0.53),v=>v==0?'desl.':v+' Hz');
 opt($('hff'),[0,15,30,35,50,70],store.get('hff',70),v=>v==0?'desl.':v+' Hz');
-$('notch').value=store.get('notch',60);$('pxmm').value=store.get('pxmm',3.78);
+$('notch').value=store.get('notch',60);$('pxmm').value=store.get('pxmm',3.78);$('grid').value=store.get('grid','3');
 let mapEp=[],fftEp=[],Q=null;let rec=null,chans=[],pos=0,user=[],cursor=null,meas=[],pages=[],geom=null,recName='';
 const fmtT=s=>{if(!rec)return'';const d=rec.clock?rec.clock(s):new Date(rec.start.getTime()+s*1000);return d.toLocaleTimeString('pt-BR',{hour12:false})};
 const fmtR=s=>{const m=Math.floor(s/60),x=(s%60).toFixed(1).padStart(4,'0');return m+':'+x};
-const S=()=>({mont:$('mont').value,sens:+$('sens').value,page:+$('page').value,lff:+$('lff').value,hff:+$('hff').value,notch:+$('notch').value,pxmm:+$('pxmm').value||3.78});
+const S=()=>({mont:$('mont').value,sens:+$('sens').value,page:+$('page').value,lff:+$('lff').value,hff:+$('hff').value,notch:+$('notch').value,pxmm:+$('pxmm').value||3.78,grid:+($('grid').value||3)});
 const filt=o=>`${o.lff?String(o.lff).replace('.',','):'—'}–${o.hff||'—'} Hz${o.notch?' · notch '+o.notch:''}`;
-function load(r,fname){
+let hid=new Set();
+function load(r,fname){hid=new Set();
  r.signals=r.signals.filter(g=>{if(EEGSET.has(canon(g.label)))return true;const d=g.data,n=Math.min(d.length,g.fs*120);let a=1e9,b=-1e9;for(let i=0;i<n;i++){if(d[i]<a)a=d[i];if(d[i]>b)b=d[i]}return b-a>5});
  rec=r;recName=fname;user=[];pos=0;meas=[];pages=[];recName=fname;mapEp=[];fftEp=r.fft||[];if($('mp'))epLabel();$('empty').hidden=true;
  const fs=[...new Set(r.signals.map(g=>g.fs))].join('/');
@@ -866,7 +915,7 @@ function load(r,fname){
  if(r.warn){$('meta').textContent='⚠ Arquivo fora do padrão conhecido ('+r.warn+'). Confira no software de origem. · '+metaText();$('meta').style.color='var(--mark)';flash('Atenção: arquivo fora do padrão')}else $('meta').style.color='';
  $('tl').max=Math.max(0,r.dur-S().page);resetLaudo();remont();
 }
-function remont(){if(!rec)return;chans=buildMontage(rec,montDef($('mont').value)||MONT['Bipolar longitudinal']);draw()}
+function remont(){if(!rec)return;hid=new Set();chans=buildMontage(rec,montDef($('mont').value)||MONT['Bipolar longitudinal']);draw()}
 function events(){return rec?[...rec.ann.map(a=>({...a,u:0})),...user.map(a=>({...a,u:1,o:a}))].sort((a,b)=>a.t-b.t):[]}
 function listEvents(){const ev=events();$('evs').innerHTML=ev.map(e=>`<li class="${e.u?'u':''}" data-t="${e.t}"><time title="${fmtR(e.t)} do início">${fmtT(e.t)}</time><span></span>${e.u?`<button class="del" data-u="${user.indexOf(e.o)}" aria-label="Apagar">✕</button>`:''}</li>`).join('');
  [...$('evs').children].forEach((li,i)=>li.children[1].textContent=ev[i].text);$('pg').querySelector('.lb').textContent=pages.length?`Gravar página (${pages.length})`:'Gravar página'}
@@ -875,9 +924,9 @@ const C=k=>{probe.style.color=`var(${k})`;return getComputedStyle(probe).color};
 function render(c,W,H,st){
  c.fillStyle=C('--paper');c.fillRect(0,0,W,H);if(!rec)return null;
  const f=st.font||12,gut=f*6.5,pw=W-gut,sec=st.sec,t0=st.t0,x=t=>gut+(t-t0)/sec*pw;
- for(let i=0;i<=sec*5;i++){const t=t0+i/5;c.fillStyle=i%5?C('--grid'):C('--grid2');c.fillRect(Math.round(x(t)),0,Math.max(1,f/12),H)}
+ const gm=st.grid===undefined?3:st.grid;for(let i=0;i<=sec*5;i++){const one=!(i%5);if(one?!(gm&2):!(gm&1))continue;const t=t0+i/5;c.fillStyle=one?C('--grid2'):C('--grid');c.fillRect(Math.round(x(t)),0,Math.max(1,f/12),H)}
  c.font=`${f*.85}px "IBM Plex Mono",monospace`;c.fillStyle=C('--mute');c.textBaseline='top';for(let i=0;i<sec;i++){const t=Math.ceil(t0)+i;if(t>=t0+sec)break;c.fillText(fmtT(t),x(t)+3,2)}
- const ch=st.chans,n=ch.length,rh=H/(n+.5),scale=st.pxmm/st.sens;
+ const ch=st.hid&&st.hid.size?st.chans.filter(cc=>!st.hid.has(cc.label)):st.chans,n=ch.length,rh=H/(n+.5),scale=st.pxmm/st.sens;
  c.font=`${f}px "IBM Plex Mono",monospace`;c.textBaseline='middle';
  const pad=Math.min(20,Math.max(2,st.lff?3/st.lff:2));
  let mres=null;
@@ -905,30 +954,34 @@ function render(c,W,H,st){
   const fz=m.dur>=.15&&m.f>0?` · ~${m.f.toFixed(1).replace('.',',')} Hz`:'';const txt=`${m.ch} · ${(m.dur*1000).toFixed(0)} ms · ${m.pp.toFixed(0)} µV p-p${fz}`;
   c.font=`600 ${f*1.05}px "IBM Plex Sans",sans-serif`;const tw=c.measureText(txt).width,lx=Math.min(x2+8,W-tw-12),ly=Math.max(f*1.6,yt-f*1.2);
   c.fillStyle='rgba(255,255,255,.94)';c.fillRect(lx-4,ly-f*.8,tw+8,f*1.6);c.fillStyle=C('--meas');c.textBaseline='middle';c.fillText(txt,lx,ly)}
- return {gut,pw,t0,sec,rh,n}
+ return {gut,pw,t0,sec,rh,n,vis:ch}
 }
 function draw(){
- const r=cv.getBoundingClientRect(),dpr=devicePixelRatio||1;cv.width=r.width*dpr;cv.height=r.height*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
+ const r=cv.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,innerWidth<900?2:3);cv.width=r.width*dpr;cv.height=r.height*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);
  if(rec){const o=S();pos=Math.min(pos,Math.max(0,rec.dur-o.page));pos=Math.max(0,pos)}
- geom=render(ctx,r.width,r.height,{...S(),t0:pos,sec:S().page,chans,meas,eps:mapEp});
+ geom=render(ctx,r.width,r.height,{...S(),t0:pos,sec:S().page,chans,meas,eps:mapEp,hid});
  if(rec){$('tl').value=pos;$('stat').textContent=`${fmtT(pos)} · ${fmtR(pos)} / ${fmtR(rec.dur)}`}
  listEvents()
 }
 function go(dt){if(!rec)return;pos=Math.max(0,Math.min(rec.dur-S().page,pos+dt));meas=[];draw()}
 function savePage(){if(!rec)return;const o=S(),k=pos.toFixed(2)+o.mont;if(pages.some(p=>p.k===k)){flash('Página já gravada');return}
- pages.push({k,t0:pos,sec:o.page,mont:o.mont,sens:o.sens,lff:o.lff,hff:o.hff,notch:o.notch});pages.sort((a,b)=>a.t0-b.t0);flash(`Página ${fmtT(pos)} gravada`);listEvents()}
+ pages.push({k,t0:pos,sec:o.page,mont:o.mont,sens:o.sens,lff:o.lff,hff:o.hff,notch:o.notch,hid:new Set(hid)});pages.sort((a,b)=>a.t0-b.t0);flash(`Página ${fmtT(pos)} gravada`);listEvents()}
 let ft;function flash(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(ft);ft=setTimeout(()=>$('toast').hidden=true,1600)}
 async function openFiles(list,pick){const fs=[...list];if(!fs.length)return;
- const base=f=>f.name.replace(/\.[^.]+$/,'').toLowerCase(),exs=fs.filter(f=>/\.ex\d$/i.test(f.name)&&f.size>1000);
+ if(window.eegNative&&!pick){const e0=fs.find(f=>/\.(ex\d|eeg)$/i.test(f.name));if(e0&&!fs.some(f=>/\.(evt|evxml)$/i.test(f.name))){try{for(const s of await window.eegNative.siblings(e0))fs.push(new File([s.data],s.name))}catch(err){}}}
+ const base=f=>f.name.replace(/\.[^.]+$/,'').toLowerCase(),exs=fs.filter(f=>/\.(ex\d|eeg)$/i.test(f.name)&&f.size>1000);
  if(!pick&&exs.length>1){const box=$('empty');box.hidden=false;box.querySelector('.card').innerHTML='<h2>Escolha o exame</h2><p>Esta pasta tem '+exs.length+' exames.</p><div id="exlist" class="row" style="flex-direction:column;align-items:stretch"></div>';
-  exs.sort((a,b)=>a.name.localeCompare(b.name)).forEach((f,i)=>{const b=document.createElement('button');b.textContent=(isAnon()?'Exame '+(i+1):f.name.replace(/\.ex\d$/i,''))+'  ·  '+(f.size/1e6).toFixed(1)+' MB';b.style.textAlign='left';b.onclick=()=>openFiles(fs,f);$('exlist').append(b)});$('meta').textContent='Pasta com vários exames';return}
+  exs.sort((a,b)=>a.name.localeCompare(b.name)).forEach((f,i)=>{const b=document.createElement('button');b.textContent=(isAnon()?'Exame '+(i+1):f.name.replace(/\.(ex\d|eeg)$/i,''))+'  ·  '+(f.size/1e6).toFixed(1)+' MB';b.style.textAlign='left';b.onclick=()=>openFiles(fs,f);$('exlist').append(b)});$('meta').textContent='Pasta com vários exames';return}
  const ex=pick||exs[0];let ice=null;
  if(!ex)for(const f of fs.filter(f=>/\.dat$/i.test(f.name)&&f.size>IC_CH0+IC_CW))if(isICelera(new Uint8Array(await f.slice(0,IC_CH0+IC_CW).arrayBuffer()))){ice=f;break}
- if(!ex&&!ice&&!fs.some(f=>/\.(edf|bdf|rec)$/i.test(f.name))){$('meta').textContent='Não achei .EX0, .DAT do iCelera nem .EDF. Recebi: '+fs.slice(0,8).map(f=>f.name).join(', ')+(fs.length>8?'…':'');return}
+ if(!ex&&!ice&&!fs.some(f=>/\.(edf|bdf|rec)$/i.test(f.name))){$('meta').textContent='Não achei .EX0, .EEG (BW), .DAT do iCelera nem .EDF. Recebi: '+fs.slice(0,8).map(f=>f.name).join(', ')+(fs.length>8?'…':'');return}
  try{let r,nm,xml='';
-  if(ex){const b=base(ex),pick=re=>fs.find(f=>base(f)===b&&re.test(f.name))||fs.find(f=>re.test(f.name));
+  if(ex&&/\.eeg$/i.test(ex.name)){const ab=await ex.arrayBuffer();if(!isBW(ab))throw new Error('Este .EEG não é do BW/Neurovirtual (formato ainda não suportado)');const b=base(ex),ev=fs.find(f=>/\.evxml$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.evxml$/i.test(f.name));
+   const mo=fs.find(f=>/\.montages$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.montages$/i.test(f.name));r=parseBW(ab,{evxml:ev?await ev.text():'',mont:mo?await mo.arrayBuffer():null});nm=ex.name;if(!ev&&!window.eegNative)setTimeout(()=>flash('Aberto sem eventos. Para trazê-los, use Abrir pasta (a pasta do exame). No app instalado isso é automático.'),600)}
+  else if(ex){const b=base(ex),pick=re=>fs.find(f=>base(f)===b&&re.test(f.name))||fs.find(f=>re.test(f.name));
    const e=pick(/\.evt$/i),fa=pick(/\.fas$/i),xm=pick(/\.xml$/i);xml=xm?await xm.text():'';
    r=parseEX0(await ex.arrayBuffer(),{evt:e&&await e.arrayBuffer(),fas:fa&&await fa.arrayBuffer(),xml});nm=ex.name;
+   if(!e&&!fa&&!window.eegNative)setTimeout(()=>flash('Aberto sem eventos e fases. Para trazê-los, selecione também o .evt e o .fas, ou use Abrir pasta. No app instalado isso é automático.'),600);
    const ff=pick(/\.fft$/i);if(ff){const ep=readFFT(await ff.arrayBuffer());const ok=ep.filter(x=>x.t<r.dur&&r.clock(x.t).toTimeString().slice(0,8)===x.clk);r.fft=ok.length===ep.length&&ok.length?ok.map(x=>x.t):[];if(ep.length&&!r.fft.length)setTimeout(()=>flash('O .fft não é deste exame: mapa em modo automático'),400)}}
   else if(ice){r=parseICelera(await ice.arrayBuffer());nm=ice.name}
   else{const f=fs.find(f=>/\.(edf|bdf|rec)$/i.test(f.name))||fs[0];r=parseEDF(await f.arrayBuffer());nm=f.name}
@@ -944,7 +997,7 @@ v.addEventListener('dragleave',()=>$('empty').classList.remove('drag'));
 async function walk(entry,out){if(entry.isFile)out.push(await new Promise(r=>entry.file(r)));else if(entry.isDirectory){const rd=entry.createReader();let ch;do{ch=await new Promise(r=>rd.readEntries(r));for(const c of ch)await walk(c,out)}while(ch.length)}}
 v.addEventListener('drop',async e=>{e.preventDefault();$('empty').classList.remove('drag');const it=[...e.dataTransfer.items||[]].map(i=>i.webkitGetAsEntry&&i.webkitGetAsEntry()).filter(Boolean);
  if(it.length){const out=[];for(const en of it)await walk(en,out);openFiles(out)}else openFiles(e.dataTransfer.files)});
-['sens','page','lff','hff','notch','pxmm'].forEach(id=>$(id).addEventListener('change',()=>{store.set(id,$(id).value);if(rec)$('tl').max=Math.max(0,rec.dur-S().page);draw()}));
+['sens','page','lff','hff','notch','pxmm','grid'].forEach(id=>$(id).addEventListener('change',()=>{store.set(id,$(id).value);if(rec)$('tl').max=Math.max(0,rec.dur-S().page);draw()}));
 $('mont').onchange=()=>{store.set('mont',$('mont').value);remont()};
 $('prev').onclick=()=>go(-S().page);$('home').onclick=()=>{pos=0;meas=[];draw()};$('next').onclick=()=>go(S().page);$('pg').onclick=savePage;
 $('tl').oninput=e=>{pos=+e.target.value;draw()};
@@ -953,6 +1006,8 @@ const evSet=h=>{document.body.classList.toggle('noev',h);store.set('noev',h?1:0)
 const tAt=ev=>{const g=geom,r=cv.getBoundingClientRect(),px=ev.clientX-r.left;return g&&px>g.gut?{t:g.t0+(px-g.gut)/g.pw*g.sec,y:ev.clientY-r.top}:null};
 cv.addEventListener('mousemove',e=>{cursor=tAt(e);if(cursor&&geom&&!dragging){}if(cursor&&rec)$('stat').textContent=`cursor ${fmtT(cursor.t)} · ${fmtR(cursor.t)} / ${fmtR(rec.dur)}`});
 let dragging=false;
+cv.addEventListener('click',e=>{const g=geom;if(!g||!rec)return;const r=cv.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;if(px>g.gut)return;const ci=Math.round(py/g.rh-.75),vis=g.vis||chans;if(ci<0||ci>=vis.length)return;const L=vis[ci].label;if(vis.length<=1)return;hid.add(L);flash(`Canal ${L} removido · para voltar, troque a montagem e volte`);draw()});
+cv.addEventListener('mousemove',e=>{const g=geom;if(!g)return;const r=cv.getBoundingClientRect();if(e.clientX-r.left<=g.gut)cv.style.cursor='pointer';else if(cv.style.cursor==='pointer')cv.style.cursor=''});
 cv.addEventListener('mousedown',e=>{const p=tAt(e);if(!p||!rec)return;if(mode==='ep'){toggleEpoch(p.t);return}if(mode==='ann'){annAsk(p,e);return}if(mode==='meas'){const g=geom;p.ch=Math.max(0,Math.min(g.n-1,Math.round(p.y/g.rh-.75)));dragging=true;meas=[p,{...p}];draw()}});
 cv.addEventListener('mousemove',e=>{if(dragging){const p=tAt(e);if(p){p.ch=meas[0].ch;meas[1]=p;draw()}}});
 addEventListener('mouseup',()=>{dragging=false});
@@ -963,7 +1018,7 @@ let annT=null;function annAsk(p,ev){annT=p.t;const b=$('annbox');b.value='';b.st
 $('annbox').addEventListener('keydown',e=>{if(e.key==='Enter'){const v=$('annbox').value.trim();if(v&&annT!=null)mark(annT,v);$('annbox').hidden=true;annT=null}else if(e.key==='Escape'){$('annbox').hidden=true;annT=null}e.stopPropagation()});
 $('annbox').addEventListener('blur',()=>{setTimeout(()=>{$('annbox').hidden=true},150)});
 $('evadd').onclick=()=>mark(cursor?cursor.t:pos+S().page/2);
-addEventListener('keydown',e=>{if(e.target.matches('input,select,textarea')||!$('dlgL').hidden||!$('dlgM').hidden)return;const sv=[...$('sens').options].map(o=>+o.value),i=sv.indexOf(+$('sens').value);
+addEventListener('keydown',e=>{if(e.target.matches('input,select,textarea')||!$('dlgL').hidden||!$('dlgM').hidden||!$('dlgA').hidden)return;if(document.documentElement.classList.contains('caso')&&/^[gGsSrRaAmM]$/.test(e.key))return;const sv=[...$('sens').options].map(o=>+o.value),i=sv.indexOf(+$('sens').value);
  if(e.key==='Home'||((e.metaKey||e.ctrlKey)&&e.key==='ArrowLeft')){pos=0;meas=[];draw()}else if(e.key==='End'||((e.metaKey||e.ctrlKey)&&e.key==='ArrowRight')){pos=rec?rec.dur:0;meas=[];draw()}else if(e.key==='ArrowRight')go(e.shiftKey?S().page/2:S().page);else if(e.key==='ArrowLeft')go(-(e.shiftKey?S().page/2:S().page));
  else if(e.key==='ArrowUp'&&i>0){$('sens').value=sv[i-1];draw()}else if(e.key==='ArrowDown'&&i<sv.length-1){$('sens').value=sv[i+1];draw()}
  else if((e.key==='m'||e.key==='M')&&cursor)mark(cursor.t);else if(e.key==='g'||e.key==='G')savePage();else if(e.key==='s'||e.key==='S')setMode('ep');else if(e.key==='r'||e.key==='R')setMode('meas');else if(e.key==='a'||e.key==='A')setMode('ann');else if(e.key==='Escape')setMode(null);else if(e.key==='e'||e.key==='E')$('evtog').click();else return;e.preventDefault()});
@@ -1102,13 +1157,477 @@ function promoDone(msg){if(!PROMO.on||$('promo').hidden)return;document.querySel
  promoTimer=setTimeout(promoHide,Math.max(1500,PROMO.minMs-(Date.now()-promoT0)))}
 $('promoClose').onclick=promoHide;document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('promo').hidden)promoHide()});
 const frame=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+/* ===== Anonimizar: exporta EDF+ sem dados do paciente ===== */
+const asc=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^\x20-\x7e]/g,'').trim();
+const pad=(s,n)=>{s=asc(s);return (s.length>n?s.slice(0,n):s+' '.repeat(n-s.length))};
+const fnum=(v,n)=>{let s=String(v);if(s.length>n){s=String(+Number(v).toPrecision(n-2))}if(s.length>n)s=s.slice(0,n);return pad(s,n)};
+const anonCode=()=>'ANON-'+Math.random().toString(36).slice(2,8).toUpperCase();
+function writeEDF(o){
+ const sig=rec.signals,ns=sig.length,fsr=sig.map(g=>Math.round(g.fs));
+ const nrec=Math.max(1,Math.ceil(Math.max(...sig.map((g,i)=>g.data.length/fsr[i]))));
+ const evs=o.ev?events().filter(e=>e.t>=0&&e.t<nrec).map(e=>({t:e.t,dur:e.dur||0,text:asc(e.text).replace(/[\x14\x15\x00]/g,' ')||'Evento'})):[];
+ const tal=[];for(let r=0;r<nrec;r++)tal.push('+'+r+'\x14\x14\x00');
+ for(const e of evs){const r=Math.min(nrec-1,Math.floor(e.t));tal[r]+='+'+(+e.t.toFixed(3))+(e.dur?'\x15'+(+e.dur.toFixed(3)):'')+'\x14'+e.text+'\x14\x00'}
+ const aN=Math.max(30,Math.ceil(Math.max(...tal.map(s=>s.length))/2));
+ const N=ns+1,hb=256*(N+1),spr=[...fsr,aN],rl=spr.reduce((a,b)=>a+b,0)*2;
+ const nmx=rec.src==='Neuromap',KD=32764,KP=2000;
+ const pm=sig.map(g=>{let a=Infinity,b=-Infinity;const d=g.data;for(let i=0;i<d.length;i++){const v=d[i];if(v<a)a=v;if(v>b)b=v}if(!isFinite(a)){a=-1;b=1}a=Math.floor(a)-1;b=Math.ceil(b)+1;return [a,b]});
+ const st=rec.start,dd=x=>String(x).padStart(2,'0');
+ const date=o.date?`${dd(st.getDate())}.${dd(st.getMonth()+1)}.${dd(st.getFullYear()%100)}`:'01.01.85';
+ const time=o.date?`${dd(st.getHours())}.${dd(st.getMinutes())}.${dd(st.getSeconds())}`:'00.00.00';
+ const MON=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+ const sx=o.sex?(/^f/i.test(o.sexv)?'F':/^m/i.test(o.sexv)?'M':'X'):'X';
+ const nm=o.sex&&o.age?`Anonimo_${o.age}_anos`:'Anonimo';
+ let h=pad('0',8)+pad(`${o.code.replace(/\s+/g,'_')} ${sx} X ${nm}`,80)+pad(`Startdate ${o.date?dd(st.getDate())+'-'+MON[st.getMonth()]+'-'+st.getFullYear():'X'} X X One_Global_EEG_Reader`,80)+date+time+pad(String(hb),8)+pad('EDF+C',44)+pad(String(nrec),8)+pad('1',8)+pad(String(N),4);
+ const F=(f)=>{let s='';for(let k=0;k<N;k++)s+=f(k);return s};
+ const lab=k=>{if(k>=ns)return pad('EDF Annotations',16);const L=asc(sig[k].label);return pad(/^(EEG|EOG|ECG|EKG|EMG|POL|RESP|SPO2)\b/i.test(L)||!EEGSET.has(canon(L))?L:'EEG '+L,16)};
+ h+=F(lab)+F(k=>pad(k<ns?'AgAgCl electrode':'',80))+F(k=>pad(k<ns?'uV':'',8))+F(k=>k<ns?(nmx?pad('-'+KP,8):fnum(pm[k][0],8)):pad('-1',8))+F(k=>k<ns?(nmx?pad(''+KP,8):fnum(pm[k][1],8)):pad('1',8))+F(k=>pad(k<ns&&nmx?'-'+KD:'-32768',8))+F(k=>pad(k<ns&&nmx?''+KD:'32767',8))+F(k=>pad('',80))+F(k=>pad(String(spr[k]),8))+F(k=>pad('',32));
+ const buf=new ArrayBuffer(hb+rl*nrec),u8=new Uint8Array(buf),dv=new DataView(buf);
+ for(let i=0;i<hb;i++)u8[i]=h.charCodeAt(i);
+ let p=hb;const enc=new TextEncoder();
+ for(let r=0;r<nrec;r++){
+  for(let k=0;k<ns;k++){const d=sig[k].data,n=spr[k],[a,b]=pm[k],sc=65535/(b-a),lim=nmx?KD:32767;
+   for(let i=0;i<n;i++,p+=2){const j=r*n+i;const v=j<d.length?d[j]:0;let x=nmx?Math.round(v*KD/KP):Math.round((v-a)*sc-32768);if(x>lim)x=lim;if(x<-lim-(nmx?0:1))x=-lim-(nmx?0:1);dv.setInt16(p,x,true)}}
+  const t=enc.encode(tal[r]);u8.set(t.subarray(0,aN*2),p);p+=aN*2}
+ return new Blob([buf],{type:'application/octet-stream'})}
+async function saveBlob(blob,fn,ok){
+ if(dl){try{await dl.save({filename:fn,data:blob});flash(ok)}catch(e){flash(e&&e.code==='declined'?'Download cancelado':'Não foi possível salvar: '+(e.message||e.code))}}
+ else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fn;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);flash(ok)}}
+$('anonbtn').onclick=()=>{if(!rec){flash('Abra um exame primeiro');return}$('Acode').value=anonCode();
+ const nu=events().filter(e=>e.u).length;$('Ainfo').textContent=`${rec.signals.length} canais · ${fmtR(rec.dur)}`+(nu?` · Confira se as ${nu} anotações suas não citam o nome do paciente.`:'');$('dlgA').hidden=false};
+$('Aclose').onclick=()=>$('dlgA').hidden=true;
+$('dlgA').addEventListener('click',e=>{if(e.target.id==='dlgA')$('dlgA').hidden=true});
+$('Ago').onclick=async()=>{if(!rec)return;const b=$('Ago');b.disabled=true;b.textContent='Gerando…';
+ try{const code=asc($('Acode').value)||anonCode();
+  const blob=writeEDF({code,sex:$('Asex').checked,sexv:rec.sex||(($('Lsex')||{}).value||''),age:rec.age||'',date:$('Adate').checked,ev:$('Aev').checked});
+  await saveBlob(blob,code+'.edf','EDF anônimo salvo');$('dlgA').hidden=true}
+ catch(e){flash('Erro ao anonimizar: '+e.message)}finally{b.disabled=false;b.textContent='Exportar EDF anônimo'}};
+/* tiny-inflate (MIT, Devon Govett): descompressão em JS puro, para visualizadores sem DecompressionStream */
+const tinf=(()=>{
+var TINF_OK = 0;
+var TINF_DATA_ERROR = -3;
+
+function Tree() {
+  this.table = new Uint16Array(16);   /* table of code length counts */
+  this.trans = new Uint16Array(288);  /* code -> symbol translation table */
+}
+
+function Data(source, dest) {
+  this.source = source;
+  this.sourceIndex = 0;
+  this.tag = 0;
+  this.bitcount = 0;
+  
+  this.dest = dest;
+  this.destLen = 0;
+  
+  this.ltree = new Tree();  /* dynamic length/symbol tree */
+  this.dtree = new Tree();  /* dynamic distance tree */
+}
+
+/* --------------------------------------------------- *
+ * -- uninitialized global data (static structures) -- *
+ * --------------------------------------------------- */
+
+var sltree = new Tree();
+var sdtree = new Tree();
+
+/* extra bits and base tables for length codes */
+var length_bits = new Uint8Array(30);
+var length_base = new Uint16Array(30);
+
+/* extra bits and base tables for distance codes */
+var dist_bits = new Uint8Array(30);
+var dist_base = new Uint16Array(30);
+
+/* special ordering of code length codes */
+var clcidx = new Uint8Array([
+  16, 17, 18, 0, 8, 7, 9, 6,
+  10, 5, 11, 4, 12, 3, 13, 2,
+  14, 1, 15
+]);
+
+/* used by tinf_decode_trees, avoids allocations every call */
+var code_tree = new Tree();
+var lengths = new Uint8Array(288 + 32);
+
+/* ----------------------- *
+ * -- utility functions -- *
+ * ----------------------- */
+
+/* build extra bits and base tables */
+function tinf_build_bits_base(bits, base, delta, first) {
+  var i, sum;
+
+  /* build bits table */
+  for (i = 0; i < delta; ++i) bits[i] = 0;
+  for (i = 0; i < 30 - delta; ++i) bits[i + delta] = i / delta | 0;
+
+  /* build base table */
+  for (sum = first, i = 0; i < 30; ++i) {
+    base[i] = sum;
+    sum += 1 << bits[i];
+  }
+}
+
+/* build the fixed huffman trees */
+function tinf_build_fixed_trees(lt, dt) {
+  var i;
+
+  /* build fixed length tree */
+  for (i = 0; i < 7; ++i) lt.table[i] = 0;
+
+  lt.table[7] = 24;
+  lt.table[8] = 152;
+  lt.table[9] = 112;
+
+  for (i = 0; i < 24; ++i) lt.trans[i] = 256 + i;
+  for (i = 0; i < 144; ++i) lt.trans[24 + i] = i;
+  for (i = 0; i < 8; ++i) lt.trans[24 + 144 + i] = 280 + i;
+  for (i = 0; i < 112; ++i) lt.trans[24 + 144 + 8 + i] = 144 + i;
+
+  /* build fixed distance tree */
+  for (i = 0; i < 5; ++i) dt.table[i] = 0;
+
+  dt.table[5] = 32;
+
+  for (i = 0; i < 32; ++i) dt.trans[i] = i;
+}
+
+/* given an array of code lengths, build a tree */
+var offs = new Uint16Array(16);
+
+function tinf_build_tree(t, lengths, off, num) {
+  var i, sum;
+
+  /* clear code length count table */
+  for (i = 0; i < 16; ++i) t.table[i] = 0;
+
+  /* scan symbol lengths, and sum code length counts */
+  for (i = 0; i < num; ++i) t.table[lengths[off + i]]++;
+
+  t.table[0] = 0;
+
+  /* compute offset table for distribution sort */
+  for (sum = 0, i = 0; i < 16; ++i) {
+    offs[i] = sum;
+    sum += t.table[i];
+  }
+
+  /* create code->symbol translation table (symbols sorted by code) */
+  for (i = 0; i < num; ++i) {
+    if (lengths[off + i]) t.trans[offs[lengths[off + i]]++] = i;
+  }
+}
+
+/* ---------------------- *
+ * -- decode functions -- *
+ * ---------------------- */
+
+/* get one bit from source stream */
+function tinf_getbit(d) {
+  /* check if tag is empty */
+  if (!d.bitcount--) {
+    /* load next tag */
+    d.tag = d.source[d.sourceIndex++];
+    d.bitcount = 7;
+  }
+
+  /* shift bit out of tag */
+  var bit = d.tag & 1;
+  d.tag >>>= 1;
+
+  return bit;
+}
+
+/* read a num bit value from a stream and add base */
+function tinf_read_bits(d, num, base) {
+  if (!num)
+    return base;
+
+  while (d.bitcount < 24) {
+    d.tag |= d.source[d.sourceIndex++] << d.bitcount;
+    d.bitcount += 8;
+  }
+
+  var val = d.tag & (0xffff >>> (16 - num));
+  d.tag >>>= num;
+  d.bitcount -= num;
+  return val + base;
+}
+
+/* given a data stream and a tree, decode a symbol */
+function tinf_decode_symbol(d, t) {
+  while (d.bitcount < 24) {
+    d.tag |= d.source[d.sourceIndex++] << d.bitcount;
+    d.bitcount += 8;
+  }
+  
+  var sum = 0, cur = 0, len = 0;
+  var tag = d.tag;
+
+  /* get more bits while code value is above sum */
+  do {
+    cur = 2 * cur + (tag & 1);
+    tag >>>= 1;
+    ++len;
+
+    sum += t.table[len];
+    cur -= t.table[len];
+  } while (cur >= 0);
+  
+  d.tag = tag;
+  d.bitcount -= len;
+
+  return t.trans[sum + cur];
+}
+
+/* given a data stream, decode dynamic trees from it */
+function tinf_decode_trees(d, lt, dt) {
+  var hlit, hdist, hclen;
+  var i, num, length;
+
+  /* get 5 bits HLIT (257-286) */
+  hlit = tinf_read_bits(d, 5, 257);
+
+  /* get 5 bits HDIST (1-32) */
+  hdist = tinf_read_bits(d, 5, 1);
+
+  /* get 4 bits HCLEN (4-19) */
+  hclen = tinf_read_bits(d, 4, 4);
+
+  for (i = 0; i < 19; ++i) lengths[i] = 0;
+
+  /* read code lengths for code length alphabet */
+  for (i = 0; i < hclen; ++i) {
+    /* get 3 bits code length (0-7) */
+    var clen = tinf_read_bits(d, 3, 0);
+    lengths[clcidx[i]] = clen;
+  }
+
+  /* build code length tree */
+  tinf_build_tree(code_tree, lengths, 0, 19);
+
+  /* decode code lengths for the dynamic trees */
+  for (num = 0; num < hlit + hdist;) {
+    var sym = tinf_decode_symbol(d, code_tree);
+
+    switch (sym) {
+      case 16:
+        /* copy previous code length 3-6 times (read 2 bits) */
+        var prev = lengths[num - 1];
+        for (length = tinf_read_bits(d, 2, 3); length; --length) {
+          lengths[num++] = prev;
+        }
+        break;
+      case 17:
+        /* repeat code length 0 for 3-10 times (read 3 bits) */
+        for (length = tinf_read_bits(d, 3, 3); length; --length) {
+          lengths[num++] = 0;
+        }
+        break;
+      case 18:
+        /* repeat code length 0 for 11-138 times (read 7 bits) */
+        for (length = tinf_read_bits(d, 7, 11); length; --length) {
+          lengths[num++] = 0;
+        }
+        break;
+      default:
+        /* values 0-15 represent the actual code lengths */
+        lengths[num++] = sym;
+        break;
+    }
+  }
+
+  /* build dynamic trees */
+  tinf_build_tree(lt, lengths, 0, hlit);
+  tinf_build_tree(dt, lengths, hlit, hdist);
+}
+
+/* ----------------------------- *
+ * -- block inflate functions -- *
+ * ----------------------------- */
+
+/* given a stream and two trees, inflate a block of data */
+function tinf_inflate_block_data(d, lt, dt) {
+  while (1) {
+    var sym = tinf_decode_symbol(d, lt);
+
+    /* check for end of block */
+    if (sym === 256) {
+      return TINF_OK;
+    }
+
+    if (sym < 256) {
+      d.dest[d.destLen++] = sym;
+    } else {
+      var length, dist, offs;
+      var i;
+
+      sym -= 257;
+
+      /* possibly get more bits from length code */
+      length = tinf_read_bits(d, length_bits[sym], length_base[sym]);
+
+      dist = tinf_decode_symbol(d, dt);
+
+      /* possibly get more bits from distance code */
+      offs = d.destLen - tinf_read_bits(d, dist_bits[dist], dist_base[dist]);
+
+      /* copy match */
+      for (i = offs; i < offs + length; ++i) {
+        d.dest[d.destLen++] = d.dest[i];
+      }
+    }
+  }
+}
+
+/* inflate an uncompressed block of data */
+function tinf_inflate_uncompressed_block(d) {
+  var length, invlength;
+  var i;
+  
+  /* unread from bitbuffer */
+  while (d.bitcount > 8) {
+    d.sourceIndex--;
+    d.bitcount -= 8;
+  }
+
+  /* get length */
+  length = d.source[d.sourceIndex + 1];
+  length = 256 * length + d.source[d.sourceIndex];
+
+  /* get one's complement of length */
+  invlength = d.source[d.sourceIndex + 3];
+  invlength = 256 * invlength + d.source[d.sourceIndex + 2];
+
+  /* check length */
+  if (length !== (~invlength & 0x0000ffff))
+    return TINF_DATA_ERROR;
+
+  d.sourceIndex += 4;
+
+  /* copy block */
+  for (i = length; i; --i)
+    d.dest[d.destLen++] = d.source[d.sourceIndex++];
+
+  /* make sure we start next block on a byte boundary */
+  d.bitcount = 0;
+
+  return TINF_OK;
+}
+
+/* inflate stream from source to dest */
+function tinf_uncompress(source, dest) {
+  var d = new Data(source, dest);
+  var bfinal, btype, res;
+
+  do {
+    /* read final block flag */
+    bfinal = tinf_getbit(d);
+
+    /* read block type (2 bits) */
+    btype = tinf_read_bits(d, 2, 0);
+
+    /* decompress block */
+    switch (btype) {
+      case 0:
+        /* decompress uncompressed block */
+        res = tinf_inflate_uncompressed_block(d);
+        break;
+      case 1:
+        /* decompress block with fixed huffman trees */
+        res = tinf_inflate_block_data(d, sltree, sdtree);
+        break;
+      case 2:
+        /* decompress block with dynamic huffman trees */
+        tinf_decode_trees(d, d.ltree, d.dtree);
+        res = tinf_inflate_block_data(d, d.ltree, d.dtree);
+        break;
+      default:
+        res = TINF_DATA_ERROR;
+    }
+
+    if (res !== TINF_OK)
+      throw new Error('Data error');
+
+  } while (!bfinal);
+
+  if (d.destLen < d.dest.length) {
+    if (typeof d.dest.slice === 'function')
+      return d.dest.slice(0, d.destLen);
+    else
+      return d.dest.subarray(0, d.destLen);
+  }
+  
+  return d.dest;
+}
+
+/* -------------------- *
+ * -- initialization -- *
+ * -------------------- */
+
+/* build fixed huffman trees */
+tinf_build_fixed_trees(sltree, sdtree);
+
+/* build extra bits and base tables */
+tinf_build_bits_base(length_bits, length_base, 4, 3);
+tinf_build_bits_base(dist_bits, dist_base, 2, 1);
+
+/* fix a special case */
+length_bits[28] = 0;
+length_base[28] = 258;
+
+return tinf_uncompress;
+
+})();
+function gunzip(u8){if(u8[0]!==0x1f||u8[1]!==0x8b)throw new Error('dado comprimido inválido');const fl=u8[3];let p=10;
+ if(fl&4)p+=2+(u8[p]|u8[p+1]<<8);if(fl&8){while(u8[p++]);}if(fl&16){while(u8[p++]);}if(fl&2)p+=2;
+ const n=u8.length,size=(u8[n-4]|u8[n-3]<<8|u8[n-2]<<16|u8[n-1]<<24)>>>0,out=new Uint8Array(size);tinf(u8.subarray(p,n-8),out);return out}
+function edfLayout(u8){const td2=new TextDecoder('latin1'),s=(o,n)=>td2.decode(u8.subarray(o,o+n)).trim();const ns=+s(252,4),hb=+s(184,8),nr=+s(236,8);const lab=[],spr=[];for(let k=0;k<ns;k++){lab.push(s(256+k*16,16));spr.push(+s(256+ns*216+k*8,8))}return {ns,hb,nr,spr,isA:lab.map(l=>/Annotations/i.test(l))}}
+function dzEnc(u8){const L=edfLayout(u8),W=(u8.length-L.hb)>>1,dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength),w=new Uint16Array(W),prev=new Int32Array(L.ns);let q=0,p=L.hb;
+ for(let r=0;r<L.nr;r++)for(let k=0;k<L.ns;k++)for(let i=0;i<L.spr[k];i++,q++,p+=2){if(L.isA[k]){w[q]=dv.getUint16(p,true);continue}const v=dv.getInt16(p,true),d=v-prev[k];prev[k]=v;w[q]=((d<<1)^(d>>31))&0xffff}
+ const out=new Uint8Array(L.hb+2*W);out.set(u8.subarray(0,L.hb));for(let i=0;i<W;i++){out[L.hb+i]=w[i]&255;out[L.hb+W+i]=w[i]>>8}return out}
+function dzDec(u8){const L=edfLayout(u8),W=(u8.length-L.hb)>>1,out=new Uint8Array(L.hb+2*W),dv=new DataView(out.buffer),prev=new Int32Array(L.ns);out.set(u8.subarray(0,L.hb));let q=0,p=L.hb;
+ for(let r=0;r<L.nr;r++)for(let k=0;k<L.ns;k++)for(let i=0;i<L.spr[k];i++,q++,p+=2){const z=u8[L.hb+q]|u8[L.hb+W+q]<<8;if(L.isA[k]){dv.setUint16(p,z,true);continue}const d=(z>>>1)^-(z&1),v=prev[k]+d;prev[k]=v;dv.setInt16(p,v,true)}return out}
+function b64(u8){let s='';for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s)}
+async function gz(blob){if(typeof CompressionStream==='undefined')return null;return new Uint8Array(await new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer())}
+async function expHTML(caso,b){if(!rec)return;if(!SRC0||!SRC0.includes('<script>\n(()=>{')){flash('Esta versão não consegue se copiar; use o EDF');return}
+ const lbl=b.textContent;b.disabled=true;b.textContent='Gerando…';
+ try{const code=asc($('Acode').value)||anonCode();
+  const blob=writeEDF({code,sex:$('Asex').checked,sexv:rec.sex||(($('Lsex')||{}).value||''),age:rec.age||'',date:$('Adate').checked,ev:$('Aev').checked});
+  const dz=dzEnc(new Uint8Array(await blob.arrayBuffer())),z=await gz(new Blob([dz])),data=z||dz;
+  let src=SRC0;
+  if(caso){src=src.replace(/<script>\/\*\* @license[\s\S]*?<\/script>\s*/,'').replace(/const LOGO="[^"]*"/,'const LOGO=""').replace(/const DEF=\{[\s\S]*?\};/,"const DEF={hdr:'',tit:'',tec:'',sig:''};").replace(/<title>[^<]*<\/title>/,'<title>'+code+' · caso para estudo</title>')}
+  const tag=`<script id="eegx" type="text/plain" data-fmt="dz1" data-caso="${caso?1:0}" data-gz="${z?1:0}" data-name="${code}.edf">${b64(data)}<\/script>\n`;
+  const i=src.indexOf('<script>\n(()=>{'),html=src.slice(0,i)+tag+src.slice(i);
+  await saveBlob(new Blob([html],{type:'text/html'}),code+'.html',`${caso?'Caso':'HTML com o exame'} salvo (${(html.length/1e6).toFixed(1)} MB)`);$('dlgA').hidden=true}
+ catch(e){flash('Erro: '+e.message)}finally{b.disabled=false;b.textContent=lbl}}
+$('Ahtml').onclick=()=>expHTML(false,$('Ahtml'));$('Acaso').onclick=()=>expHTML(true,$('Acaso'));
+cv.addEventListener('touchstart',e=>{if(e.touches.length===1){const t=e.touches[0];cv._sw=[t.clientX,t.clientY]}},{passive:true});
+cv.addEventListener('touchend',e=>{const s=cv._sw;cv._sw=null;if(!s||!rec)return;const t=e.changedTouches[0],dx=t.clientX-s[0],dy=t.clientY-s[1];if(Math.abs(dx)>50&&Math.abs(dx)>1.5*Math.abs(dy))go(dx<0?S().page:-S().page)},{passive:true});
 $('Lpdf').onclick=async()=>{const b=$('Lpdf');b.disabled=true;b.textContent='Gerando…';promoShow();await frame();
  try{const blob=await buildPDF(),fn=isAnon()?'EEG anonimizado.pdf':`${($('Lpac').value||'EEG').trim().replace(/[\\/:*?"<>|]/g,'')} - EEG ${($('Ldat').value||new Date().toISOString().slice(0,10)).replace(/\//g,'-')}.pdf`;
   promoDone('PDF pronto');
   if(dl){try{await dl.save({filename:fn,data:blob});flash('PDF salvo')}catch(e){flash(e&&e.code==='declined'?'Download cancelado':'Não foi possível salvar: '+(e.message||e.code))}}
   else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fn;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}}
  catch(e){promoHide();flash(e.message)}finally{b.disabled=false;b.textContent='Gerar PDF'}};
+(async()=>{const x=document.getElementById('eegx');if(!x)return;
+ const fail=m=>{const c=$('empty');c.hidden=false;c.querySelector('.card').innerHTML='<h2>Não consegui abrir o exame aqui</h2><p>'+m+'</p><p>No iPhone, abra pelo link no Safari. No computador, dê dois cliques no arquivo.</p>'};
+ try{const caso=x.dataset.caso==='1';if(caso)document.documentElement.classList.add('caso');
+  const t0=performance.now(),b64s=x.textContent.replace(/\s+/g,'');let u8=null;
+  try{u8=new Uint8Array(await (await fetch('data:application/octet-stream;base64,'+b64s)).arrayBuffer())}catch(e){}
+  if(!u8||!u8.length){const s=atob(b64s);u8=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u8[i]=s.charCodeAt(i)}
+  if(x.dataset.gz==='1'){let ok=null;if(typeof DecompressionStream!=='undefined'){try{ok=new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())}catch(e){ok=null}}u8=ok&&ok.length?ok:gunzip(u8)}
+  if(x.dataset.fmt==='dz1')u8=dzDec(u8);
+  const r=parseEDF(u8.buffer);if(!r.signals.length)throw new Error('sem canais');r.sex=r.sex||'';r.birth='';
+  load(r,x.dataset.name||'exame.edf');
+  if(caso&&innerWidth<900){document.body.classList.add('noev');const land=innerWidth>innerHeight;$('page').value=land?'10':'5';$('sens').value=land?'30':'15';['page','sens'].forEach(i=>$(i).dispatchEvent(new Event('change')));if(!land&&innerWidth<700)setTimeout(()=>flash('Dica: gire o celular para ver melhor'),1500)}}
+ catch(e){fail('Erro: '+((e&&e.message)||e))}})();
 })();
+(()=>{try{const d=document.getElementById('dlgAviso'),x=document.getElementById('eegx'),k='eegAvisoOk';
+ if(x&&x.hasAttribute('data-caso'))return;let ok=null;try{ok=localStorage.getItem(k)}catch(e){}
+ if(!ok&&d&&d.showModal){d.addEventListener('cancel',e=>e.preventDefault());document.getElementById('avisoOk').onclick=()=>{try{localStorage.setItem(k,'1')}catch(e){}d.close()};d.showModal()}}catch(e){}})();
 </script>
 </body>
 </html>
