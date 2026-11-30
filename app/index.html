@@ -1071,7 +1071,7 @@ $('mont').onchange=()=>{store.set('mont',$('mont').value);remont()};
 $('prev').onclick=()=>go(-S().page);$('home').onclick=()=>{pos=0;meas=[];draw()};$('next').onclick=()=>go(S().page);$('pg').onclick=savePage;
 $('tl').oninput=e=>{pos=+e.target.value;draw()};
 $('evs').onclick=e=>{const x=e.target.closest('.del');if(x){user.splice(+x.dataset.u,1);saveAnn();draw();return}const li=e.target.closest('li');if(li){pos=Math.max(0,+li.dataset.t-1);draw()}};
-const evSet=h=>{document.body.classList.toggle('noev',h);store.set('noev',h?1:0);draw()};evSet(store.get('noev','0')==='1');$('evtog').onclick=()=>evSet(!document.body.classList.contains('noev'));
+const evSet=(h,keep)=>{document.body.classList.toggle('noev',h);if(!keep)store.set('evpanel',h?'closed':'open');draw()};evSet(store.get('evpanel','closed')!=='open',1);$('evtog').onclick=()=>evSet(!document.body.classList.contains('noev'));
 const tAt=ev=>{const g=geom,r=cv.getBoundingClientRect(),px=ev.clientX-r.left;return g&&px>g.gut?{t:g.t0+(px-g.gut)/g.pw*g.sec,y:ev.clientY-r.top}:null};
 cv.addEventListener('mousemove',e=>{cursor=tAt(e);if(cursor&&geom&&!dragging){}if(cursor&&rec)$('stat').textContent=`cursor ${fmtT(cursor.t)} · ${fmtR(cursor.t)} / ${fmtR(rec.dur)}`});
 let dragging=false;
