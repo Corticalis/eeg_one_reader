@@ -569,7 +569,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     <ul class="topics">
      <li><b>Neuromap</b>Arraste a pasta do exame ou selecione juntos os arquivos .EX0, .evt, .fas e .xml.</li>
      <li><b>BW / Neurovirtual</b>Selecione o arquivo .eeg (junto da pasta _ScoringData, se houver, para trazer os eventos).</li>
-     <li><b>iCelera</b>Arraste ou selecione o arquivo .DAT do exame.</li>
+     <li><b>iCelera</b>Arraste a pasta do exame ou selecione juntos os arquivos .DAT e .mdb.</li>
      <li><b>EDF</b>Arraste ou selecione um único arquivo .edf.</li>
      <li><b>Canal com artefato</b>Clique no nome do canal para ocultá-lo; trocar de montagem e voltar restaura.</li>
      <li><b>Processamento local</b>Tudo é lido e processado neste navegador. Nenhum dado do exame é enviado para servidores; o PDF exportado é salvo só no seu dispositivo.</li>
@@ -793,6 +793,41 @@ function readFas(buf){const u8=new Uint8Array(buf),dv=new DataView(buf),out=[];l
  try{while(p<u8.length-3){let nm,f;[nm,p]=pstr(u8,p);[f,p]=pstr(u8,p);if(!/\.ex\d$/i.test(f))break;const end=dv.getUint16(p,true);p+=2;out.push({t:prev,text:'Fase: '+nm});prev=end}}catch(e){}
  return out}
 
+/* ===== Leitor mínimo de Access .mdb (Jet 4) =====
+ Lê só tabelas simples: acha cada tabela pelos nomes das colunas (páginas de definição)
+ e as linhas pelas páginas de dados que apontam para ela. Sem índices, memo longo ou OLE. */
+function readMDB(buf){
+ const u8=new Uint8Array(buf),dv=new DataView(buf),PS=4096,np=Math.floor(u8.length/PS);
+ if(np<3||td.decode(u8.subarray(4,19))!=='Standard Jet DB'||u8[0x14]<1)throw new Error('Banco .mdb não é Access 2000 ou mais novo');
+ const r16=o=>dv.getUint16(o,true),r32=o=>dv.getUint32(o,true);
+ const ucs=(a,b)=>{let s='';for(let i=a;i+1<b;i+=2)s+=String.fromCharCode(r16(i));return s};
+ const text=(a,b)=>{if(b-a>=2&&u8[a]===0xff&&u8[a+1]===0xfe){let s='',c=true,i=a+2;while(i<b){if(u8[i]===0){c=!c;i++;continue}if(c){s+=String.fromCharCode(u8[i]);i++}else{if(i+1>=b)break;s+=String.fromCharCode(r16(i));i+=2}}return s}return ucs(a,b)};
+ const tables=[];
+ for(let p=1;p<np;p++){const o=p*PS;if(u8[o]!==2||u8[o+1]!==1)continue;
+  /* junta a definição com as páginas de continuação */
+  let def=u8.slice(o,o+PS),nx=r32(o+4),guard=0;while(nx&&nx<np&&guard++<20){const q=nx*PS;def=Uint8Array.from([...def,...u8.subarray(q+8,q+PS)]);nx=r32(q+4)}
+  const D=new DataView(def.buffer),g16=x=>D.getUint16(x,true),g32=x=>D.getUint32(x,true);
+  const nc=g16(45),nri=g32(51);if(!nc||nc>255)continue;
+  let c=63+nri*12;const cols=[];
+  try{for(let i=0;i<nc;i++,c+=25)cols.push({type:def[c],num:g16(c+5),offV:g16(c+7),fixed:!!(def[c+15]&1),offF:g16(c+21),len:g16(c+23)});
+   for(const col of cols){const n=g16(c);let s='';for(let i=0;i<n;i+=2)s+=String.fromCharCode(g16(c+2+i));col.name=s;c+=2+n}}catch(e){continue}
+  tables.push({page:p,cols,rows:[]})}
+ const byPage=new Map(tables.map(t=>[t.page,t]));
+ const val=(col,a,b,present)=>{const t=col.type;if(t===1)return present;if(!present)return null;
+  switch(t){case 2:return u8[a];case 3:return dv.getInt16(a,true);case 4:return dv.getInt32(a,true);case 6:return dv.getFloat32(a,true);case 7:return dv.getFloat64(a,true);
+   case 8:return dv.getFloat64(a,true);case 10:return text(a,b);case 12:return null;default:return null}};
+ for(let p=1;p<np;p++){const o=p*PS;if(u8[o]!==1||u8[o+1]!==1)continue;const t=byPage.get(r32(o+4));if(!t)continue;
+  const nr=r16(o+12);
+  for(let i=0;i<nr;i++){const raw=r16(o+14+2*i);if(raw&0xc000)continue;
+   const start=o+(raw&0x1fff),end=o+(i?(r16(o+12+2*i)&0x1fff):PS);if(end-start<3)continue;
+   const rn=r16(start),bm=(rn+7)>>3,last=end-1,nmask=last-bm+1,isSet=n=>n<rn&&!!(u8[nmask+(n>>3)]&(1<<(n&7)));
+   const nv=r16(last-bm-1),voff=k=>r16(last-bm-3-2*k),row={};
+   for(const col of t.cols){const pr=isSet(col.num);
+    if(col.fixed)row[col.name]=val(col,start+2+col.offF,start+2+col.offF+col.len,pr);
+    else if(col.offV<nv){const a=start+voff(col.offV),b=start+voff(col.offV+1);row[col.name]=val(col,a,b,pr&&b>a)}else row[col.name]=null}
+   t.rows.push(row)}}
+ return tables
+}
 /* ===== iCelera (WA Tecnologia) .DAT =====
  Cabeçalho ASCII de largura fixa + int16 LE em registros de 1 s (n amostras do canal 1, depois do canal 2...).
  Canais a partir do byte 411, 47 bytes cada: código(4) ref(4) amostras(4) rótulo(16) tipo(4) sigla(15).
@@ -801,7 +836,7 @@ function readFas(buf){const u8=new Uint8Array(buf),dv=new DataView(buf),out=[];l
 const IC_UV=-0.055,IC_CH0=411,IC_CW=47;
 function isICelera(u8){if(u8.length<IC_CH0+IC_CW)return false;const h=td.decode(u8.subarray(0,IC_CH0+IC_CW));
  return /^WA TECNOLOGIA/.test(h)&&/^\s*-?\d+\s+-?\d+\s+\d+\s*$/.test(h.slice(IC_CH0,IC_CH0+12))}
-function parseICelera(buf){
+function parseICelera(buf,x={}){
  const u8=new Uint8Array(buf),L=u8.length,s=(o,n)=>td.decode(u8.subarray(o,Math.min(L,o+n))).trim();
  if(!isICelera(u8))throw new Error('Arquivo .DAT não parece ser do iCelera');
  const ch=[];for(let o=IC_CH0;o+28<=L;o+=IC_CW){const code=s(o,4),ref=s(o+4,4),n=s(o+8,4);
@@ -821,7 +856,30 @@ function parseICelera(buf){
  const start=dt?new Date(+dt[3],+dt[2]-1,+dt[1],+dt[4],+dt[5],+dt[6]):new Date(2000,0,1);
  const sx=s(161,1).toUpperCase(),hsex=sx==='F'?'Feminino':sx==='M'?'Masculino':'';
  const hb=/^\d\d\/\d\d\/\d{4}$/.test(s(385,10))?s(385,10):'';
- return {name:s(50,100),start,dur:recs,signals:sig,ann:[],src:'iCelera',warn:warn.join('; '),hsex,hbirth:hb}
+ const r={name:s(50,100),start,dur:recs,signals:sig,ann:[],src:'iCelera',warn:'',hsex,hbirth:hb,note:''};
+ if(x.mdb){try{icMDB(r,readMDB(x.mdb),warn)}catch(e){r.note='Não consegui ler o .mdb ('+e.message+'): horários do cabeçalho e sem marcações'}}
+ else r.note='Abra também o .mdb do exame: sem ele os horários podem ficar adiantados e não há marcações';
+ r.warn=warn.join('; ');return r
+}
+/* .mdb do iCelera: horário de cada página (1 s), pausas e modo de gravação (olhos, foto, hiperpneia) */
+function icMDB(r,T,warn){
+ const has=(t,ns)=>ns.every(n=>t.cols.some(c=>c.name===n)),tp=T.find(t=>has(t,['NumPag','Horario','CodAtribGrav'])&&t.rows.length);
+ if(!tp)throw new Error('tabela de páginas não encontrada');
+ const nm={};(T.find(t=>has(t,['CodAtribGrav','DescrAtribGrav']))||{rows:[]}).rows.forEach(q=>nm[q.CodAtribGrav]=q.DescrAtribGrav);
+ const dx=(T.find(t=>has(t,['DuracaoPagina','PosInicio']))||{rows:[]}).rows[0];if(dx&&dx.DuracaoPagina>1)warn.push(`página de ${dx.DuracaoPagina} s`);
+ const seen=new Set(),pg=tp.rows.filter(q=>q.NumPag!=null&&q.NumPag>=0&&!seen.has(q.NumPag)&&seen.add(q.NumPag)).sort((a,b)=>a.NumPag-b.NumPag);
+ if(pg.length!==r.dur)warn.push(`.mdb com ${pg.length} páginas, .DAT com ${r.dur} s`);
+ const day=new Date(r.start.getFullYear(),r.start.getMonth(),r.start.getDate()).getTime(),frac=h=>Math.round((h%1)*864e5);
+ let w0=day+frac(pg[0].Horario);if(w0-r.start.getTime()<-12*36e5)w0+=864e5;
+ const bt=[[0,w0]];let extra=0,attr=null,foto=0;
+ pg.forEach((q,k)=>{const t=q.NumPag;
+  if(k){const p=pg[k-1];let gap=q.TickIni!=null&&p.TickIni!=null?(q.TickIni-p.TickIni)/1000:(frac(q.Horario)-frac(p.Horario))/1000;gap-=t-p.NumPag;
+   if(gap>1.5){extra+=gap;bt.push([t,w0+t*1000+extra*1000]);r.ann.push({t,text:`Pausa ${Math.round(gap)} s`})}}
+  if(q.CodAtribGrav!==attr){attr=q.CodAtribGrav;r.ann.push({t,text:nm[attr]||('Modo '+attr)})}
+  if(q.FreqFoto!==foto){foto=q.FreqFoto;if(foto>0)r.ann.push({t,text:`Foto ${foto} Hz`})}});
+ r.start=new Date(w0);
+ r.clock=t=>{let lo=0,hi=bt.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(bt[m][0]<=t)lo=m;else hi=m-1}return new Date(bt[lo][1]+(t-bt[lo][0])*1000)};
+ r.ann.sort((a,b)=>a.t-b.t)
 }
 
 function nmPair(l){const [a,b]=l.trim().split('-').map(x=>(x||'').trim().toUpperCase()),R=/^(RF|ABS|REF)$/;
@@ -866,7 +924,7 @@ function qeeg(rec,opt={}){
  for(let k=1;k<K;k++){const f=k*df;if(f<6||f>13)continue;let s=0;for(const i of post)s+=A[i][k];if(s>pv){pv=s;pk=f}}
  return {n,rej,mode,abs,rel,chs,peak:pk,ref:ears?'A1+A2':'sem A1/A2'}
 }
-if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,parseICelera,isICelera,isBW,parseBW,readEvt,readFas,buildMontage,derive,applyFilters,canon};return}
+if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,parseICelera,isICelera,readMDB,isBW,parseBW,readEvt,readFas,buildMontage,derive,applyFilters,canon};return}
 /* ===== DEMO sintético ===== */
 function demo(){
  const fs=256,T=120,N=fs*T,names='FP1 FP2 F7 F3 FZ F4 F8 T3 C3 CZ C4 T4 T5 P3 PZ P4 T6 O1 O2 A1 A2'.split(' ');
@@ -966,14 +1024,15 @@ function draw(){
 function go(dt){if(!rec)return;pos=Math.max(0,Math.min(rec.dur-S().page,pos+dt));meas=[];draw()}
 function savePage(){if(!rec)return;const o=S(),k=pos.toFixed(2)+o.mont;if(pages.some(p=>p.k===k)){flash('Página já gravada');return}
  pages.push({k,t0:pos,sec:o.page,mont:o.mont,sens:o.sens,lff:o.lff,hff:o.hff,notch:o.notch,hid:new Set(hid)});pages.sort((a,b)=>a.t0-b.t0);flash(`Página ${fmtT(pos)} gravada`);listEvents()}
-let ft;function flash(t){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(ft);ft=setTimeout(()=>$('toast').hidden=true,1600)}
+let ft;function flash(t,ms=1600){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(ft);ft=setTimeout(()=>$('toast').hidden=true,ms)}
 async function openFiles(list,pick){const fs=[...list];if(!fs.length)return;
  if(window.eegNative&&!pick){const e0=fs.find(f=>/\.(ex\d|eeg)$/i.test(f.name));if(e0&&!fs.some(f=>/\.(evt|evxml)$/i.test(f.name))){try{for(const s of await window.eegNative.siblings(e0))fs.push(new File([s.data],s.name))}catch(err){}}}
- const base=f=>f.name.replace(/\.[^.]+$/,'').toLowerCase(),exs=fs.filter(f=>/\.(ex\d|eeg)$/i.test(f.name)&&f.size>1000);
- if(!pick&&exs.length>1){const box=$('empty');box.hidden=false;box.querySelector('.card').innerHTML='<h2>Escolha o exame</h2><p>Esta pasta tem '+exs.length+' exames.</p><div id="exlist" class="row" style="flex-direction:column;align-items:stretch"></div>';
-  exs.sort((a,b)=>a.name.localeCompare(b.name)).forEach((f,i)=>{const b=document.createElement('button');b.textContent=(isAnon()?'Exame '+(i+1):f.name.replace(/\.(ex\d|eeg)$/i,''))+'  ·  '+(f.size/1e6).toFixed(1)+' MB';b.style.textAlign='left';b.onclick=()=>openFiles(fs,f);$('exlist').append(b)});$('meta').textContent='Pasta com vários exames';return}
- const ex=pick||exs[0];let ice=null;
- if(!ex)for(const f of fs.filter(f=>/\.dat$/i.test(f.name)&&f.size>IC_CH0+IC_CW))if(isICelera(new Uint8Array(await f.slice(0,IC_CH0+IC_CW).arrayBuffer()))){ice=f;break}
+ const base=f=>f.name.replace(/\.[^.]+$/,'').toLowerCase(),exs=fs.filter(f=>/\.(ex\d|eeg)$/i.test(f.name)&&f.size>1000),ices=[];
+ if(!exs.length)for(const f of fs.filter(f=>/\.dat$/i.test(f.name)&&f.size>IC_CH0+IC_CW))if(isICelera(new Uint8Array(await f.slice(0,IC_CH0+IC_CW).arrayBuffer())))ices.push(f);
+ const cand=exs.length?exs:ices;
+ if(!pick&&cand.length>1){const box=$('empty');box.hidden=false;box.querySelector('.card').innerHTML='<h2>Escolha o exame</h2><p>Esta pasta tem '+cand.length+' exames.</p><div id="exlist" class="row" style="flex-direction:column;align-items:stretch"></div>';
+  cand.sort((a,b)=>a.name.localeCompare(b.name)).forEach((f,i)=>{const b=document.createElement('button');b.textContent=(isAnon()?'Exame '+(i+1):f.name.replace(/\.(ex\d|eeg|dat)$/i,''))+'  ·  '+(f.size/1e6).toFixed(1)+' MB';b.style.textAlign='left';b.onclick=()=>openFiles(fs,f);$('exlist').append(b)});$('meta').textContent='Pasta com vários exames';return}
+ const ex=exs.length?pick||exs[0]:null,ice=!ex&&ices.length?pick||ices[0]:null;
  if(!ex&&!ice&&!fs.some(f=>/\.(edf|bdf|rec)$/i.test(f.name))){$('meta').textContent='Não achei .EX0, .EEG (BW), .DAT do iCelera nem .EDF. Recebi: '+fs.slice(0,8).map(f=>f.name).join(', ')+(fs.length>8?'…':'');return}
  try{let r,nm,xml='';
   if(ex&&/\.eeg$/i.test(ex.name)){const ab=await ex.arrayBuffer();if(!isBW(ab))throw new Error('Este .EEG não é do BW/Neurovirtual (formato ainda não suportado)');const b=base(ex),ev=fs.find(f=>/\.evxml$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.evxml$/i.test(f.name));
@@ -983,7 +1042,8 @@ async function openFiles(list,pick){const fs=[...list];if(!fs.length)return;
    r=parseEX0(await ex.arrayBuffer(),{evt:e&&await e.arrayBuffer(),fas:fa&&await fa.arrayBuffer(),xml});nm=ex.name;
    if(!e&&!fa&&!window.eegNative)setTimeout(()=>flash('Aberto sem eventos e fases. Para trazê-los, selecione também o .evt e o .fas, ou use Abrir pasta. No app instalado isso é automático.'),600);
    const ff=pick(/\.fft$/i);if(ff){const ep=readFFT(await ff.arrayBuffer());const ok=ep.filter(x=>x.t<r.dur&&r.clock(x.t).toTimeString().slice(0,8)===x.clk);r.fft=ok.length===ep.length&&ok.length?ok.map(x=>x.t):[];if(ep.length&&!r.fft.length)setTimeout(()=>flash('O .fft não é deste exame: mapa em modo automático'),400)}}
-  else if(ice){r=parseICelera(await ice.arrayBuffer());nm=ice.name}
+  else if(ice){const b=base(ice),md=fs.find(f=>/\.mdb$/i.test(f.name)&&base(f)===b)||(ices.length===1&&fs.filter(f=>/\.mdb$/i.test(f.name)).length===1?fs.find(f=>/\.mdb$/i.test(f.name)):null);
+   r=parseICelera(await ice.arrayBuffer(),{mdb:md&&await md.arrayBuffer()});nm=ice.name;if(r.note){const n=r.note;setTimeout(()=>flash(n,6000),400)}}
   else{const f=fs.find(f=>/\.(edf|bdf|rec)$/i.test(f.name))||fs[0];r=parseEDF(await f.arrayBuffer());nm=f.name}
   if(!r.signals.length)throw new Error('Sem canais de sinal');
   const tag=t=>{const m=new RegExp(`<${t}>([^<]*)</${t}>`).exec(xml);return m?m[1].trim():''};r.sex=tag('Sexo')||r.hsex||'';r.birth=tag('DataNasc')||r.hbirth||'';r.age=tag('Idade');if(!r.age&&r.birth){const [d,m,y]=r.birth.split('/').map(Number),st=r.start;let a=st.getFullYear()-y;if(st.getMonth()+1<m||(st.getMonth()+1===m&&st.getDate()<d))a--;r.age=String(a)}
