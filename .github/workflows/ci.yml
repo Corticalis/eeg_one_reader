@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check-and-package:
+    name: Check app and build Amplify package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Verify CSP hashes match app/index.html
+        run: python3 scripts/update-csp-hashes.py --check
+
+      - name: Verify the app loads nothing from the network
+        run: python3 scripts/check-app.py
+
+      - name: Make sure no exam or patient files are tracked
+        run: |
+          bad=$(git ls-files | grep -Ei '\.(dat|edf|bdf|eeg|vhdr|vmrk|trc|cnt|set|fdt|e|pdf|png|gif|mp4|webm)$' | grep -v '^assets/brand/[^/]*\.png$' || true)
+          if [ -n "$bad" ]; then
+            echo "These files must not be in the repository:"; echo "$bad"; exit 1
+          fi
+          bad=$(git ls-files | grep -Ei '\.(jpe?g|webp)$' | grep -v '^assets/marketing/' || true)
+          if [ -n "$bad" ]; then
+            echo "Images are only allowed in assets/marketing/:"; echo "$bad"; exit 1
+          fi
+
+      - name: Build package
+        run: sh scripts/build-package.sh
+
+      - name: Upload package
+        uses: actions/upload-artifact@v7
+        with:
+          name: leitoreeg-amplify
+          path: dist/
+          retention-days: 30

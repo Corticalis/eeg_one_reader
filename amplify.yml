@@ -1,0 +1,15 @@
+# AWS Amplify build settings, used only if the Amplify app is connected to this
+# repository (Git-based deploys). The app is a single static file: no build step.
+version: 1
+frontend:
+  phases:
+    build:
+      commands:
+        - python3 scripts/update-csp-hashes.py --check
+        - python3 scripts/check-app.py
+  artifacts:
+    baseDirectory: app
+    files:
+      - index.html
+  cache:
+    paths: []

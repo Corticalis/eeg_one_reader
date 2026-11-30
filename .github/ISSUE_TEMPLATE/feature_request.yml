@@ -1,0 +1,20 @@
+name: Feature request
+description: Suggest an improvement to the reader
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like the reader to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why is it useful?
+      description: Who needs it and in which situation.
+  - type: markdown
+    attributes:
+      value: |
+        Note: the reader will not generate medical reports (laudos) or diagnostic conclusions,
+        and it will not send exam data anywhere. See docs/PRINCIPLES.md.

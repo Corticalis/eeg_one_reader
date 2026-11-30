@@ -1,0 +1,38 @@
+name: Bug report
+description: Something in the reader does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Never attach exam files, exported PDFs or screenshots with real patient data.**
+        If you need to show the problem, use the built-in synthetic example ("Ver traçado de exemplo")
+        or turn on **Anonimizar** (key N) before taking a screenshot.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: dropdown
+    id: format
+    attributes:
+      label: Exam format
+      options: [Neuromap, EDF, Synthetic example, Not related to a file]
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and operating system
+      placeholder: e.g. Chrome 131 on Windows 11
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: This report contains no real patient data.
+          required: true

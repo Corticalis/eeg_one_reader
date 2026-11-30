@@ -1,0 +1,75 @@
+# Leitor EEG
+
+A free EEG reader that runs entirely in the browser, published at
+[leitoreeg.app](https://leitoreeg.app) with support from
+[Corticalis](https://corticalis.com.br).
+
+The whole app is a single static HTML file. Exams are opened and processed
+locally: there is no backend, no sign-up and no network traffic, so no exam or
+patient data ever leaves the user's device.
+
+## What it does
+
+- Opens EEG exams (`.dat`) and a built-in synthetic example.
+- Displays the tracing with keyboard shortcuts, annotations (kept in memory
+  only) and a qEEG view for visualization.
+- Records selected screens and exports them as a PDF that physicians can take
+  to Corticalis to write their report.
+- An **Anonymize** switch (key `N`) hides patient name, file name, birth date
+  and exam date on screen and in the PDF.
+- A **Clear data** button removes everything stored by the app.
+
+## What it deliberately does not do
+
+- It does **not** generate medical reports (laudos) or diagnostic conclusions.
+  This keeps the app out of the medical-device (SaMD/ANVISA) scope; users who
+  need reports are pointed to Corticalis.
+- It does not send, upload or store exams anywhere.
+
+See [docs/PRINCIPLES.md](docs/PRINCIPLES.md) for the full product and privacy
+rules every change must follow.
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `app/index.html` | The app (single file, source of truth) |
+| `customHttp.yml` | Security headers, including the hash-based CSP |
+| `amplify.yml` | Build settings for a Git-connected AWS Amplify app |
+| `scripts/update-csp-hashes.py` | Recomputes CSP hashes after changing the app |
+| `scripts/check-app.py` | Fails if the app loads anything from the network |
+| `scripts/build-package.sh` | Builds the manual-deploy package in `dist/` |
+| `assets/marketing/` | Corticalis pieces embedded in the app (original files) |
+| `assets/brand/` | Corticalis logo, palette notes and embedded brand font |
+| `docs/` | Deployment guide and product principles |
+
+## Running locally
+
+Open `app/index.html` in a browser. Nothing else is needed.
+
+## Making changes
+
+All changes go through Git: create a branch and open a pull request. The
+repository owner reviews and merges it manually after CI passes. Never edit the deployed files directly. See
+[CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Deployment
+
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+## License
+
+The source code is licensed under the
+[GNU Affero General Public License v3.0](LICENSE). You may use, study, change
+and share it; if you publish a modified version, including as a website, you
+must make its source code available under the same license.
+
+The Corticalis name, logos and marketing pieces are **not** covered by that
+license. See [TRADEMARKS.md](TRADEMARKS.md). Third-party components (jsPDF,
+DM Sans) keep their own licenses.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[code of conduct](CODE_OF_CONDUCT.md). Never share patient data in issues or
+pull requests.

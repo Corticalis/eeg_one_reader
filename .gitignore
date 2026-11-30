@@ -1,0 +1,49 @@
+# Build output
+dist/
+*.zip
+
+# ---------------------------------------------------------------------------
+# Patient and exam data must NEVER be committed (LGPD: health data).
+# ---------------------------------------------------------------------------
+# EEG recordings and related formats
+*.dat
+*.DAT
+*.edf
+*.EDF
+*.bdf
+*.BDF
+*.eeg
+*.EEG
+*.vhdr
+*.vmrk
+*.trc
+*.TRC
+*.cnt
+*.set
+*.fdt
+*.e
+# Exported reports and screenshots (may show patient names)
+*.pdf
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.mp4
+*.webm
+# Allowed images: marketing pieces embedded in the app
+!assets/marketing/*.jpg
+!assets/marketing/*.webp
+# Allowed images: brand assets (logo, favicon source)
+!assets/brand/*.png
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# Python
+__pycache__/
+*.pyc
