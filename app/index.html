@@ -568,11 +568,12 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    <div class="card">
     <div class="start">
      <div class="s-main">
-      <h2>Abra um exame do Neuromap, do BW, do iCelera ou um EDF</h2>
+      <h2>Abra um exame do Neuromap, do BW, do iCelera, do Natus ou um EDF</h2>
       <ul class="topics fmt">
        <li><b>Neuromap</b>Arraste a pasta do exame ou selecione juntos os arquivos .EX0, .evt, .fas e .xml.</li>
        <li><b>BW / Neurovirtual</b>Selecione o arquivo .eeg (junto da pasta _ScoringData, se houver, para trazer os eventos).</li>
        <li><b>iCelera</b>Arraste a pasta do exame ou selecione juntos os arquivos .DAT e .mdb.</li>
+       <li><b>Natus NeuroWorks / XLTEK</b>Arraste a pasta do exame ou selecione juntos todos os seus arquivos (.erd, .etc, .stc, .snc, .ent, .eeg).</li>
        <li><b>EDF</b>Arraste ou selecione um único arquivo .edf.</li>
       </ul>
       <div class="row"><button class="pri open" id="open2">Escolher arquivos</button><button id="demo">Ver traçado de exemplo</button></div>
@@ -891,6 +892,102 @@ function icMDB(r,T,warn){
  r.ann.sort((a,b)=>a.t-b.t)
 }
 
+/* ===== Natus NeuroWorks / XLTEK (.erd + .etc + .stc + .snc + .ent + .eeg) =====
+   Formato decifrado a partir de um exame real e validado contra o EDF e o PDF exportados pelo NeuroWorks (ver docs/NATUS-FORMAT.md). */
+const NX_GUID='070bca95d7d011af3200a0245b54a5',NX_HDR=352,NX_EEG=8711/(2**21-0.5),NX_DC=10800000/65536/64,NX_AUX=1/64;
+function isNatus(u8,kind){if(u8.length<NX_HDR)return false;let h='';for(let i=1;i<16;i++)h+=u8[i].toString(16).padStart(2,'0');return h===NX_GUID&&(kind==null||u8[0]===kind)}
+/* fator por canal (µV por unidade, antes do discardbits), conforme o tipo de headbox; null = tipo desconhecido */
+function nxFactor(hb,n){const E=NX_EEG,D=NX_DC,A=NX_AUX,f=(...g)=>{const o=[];for(const [k,v] of g)for(let i=0;i<k;i++)o.push(v);while(o.length<n)o.push(E);return o.slice(0,n)};
+ switch(hb){case 1:case 3:case 19:return f([n,E]);case 4:return f([24,E],[4,5e6/(2**10-0.5)/64]);case 6:return f([32,E],[4,5e6/(2**10-0.5)/64]);
+  case 8:return f([25,E],[2,A]);case 9:return f([33,E],[2,A]);case 14:return f([38,E],[10,D],[2,A]);case 15:return f([28,E],[4,1e7/65536/64],[2,A]);
+  case 17:return f([40,E],[4,D],[2,A]);case 21:return f([128,E],[2,A],[126,E]);case 22:return f([32,E],[8,D],[2,A],[1,D]);case 23:return f([32,E],[4,D],[2,A],[1,D]);default:return null}}
+function nxHead(buf){const u8=new Uint8Array(buf),dv=new DataView(buf),s=(o,n)=>td.decode(u8.subarray(o,o+n)).split('\0')[0].trim();
+ return {schema:dv.getUint16(16,true),created:dv.getInt32(20,true),last:s(32,80),first:s(112,80),middle:s(192,80),pid:s(272,80)}}
+/* .erd: cabeçalho + amostras com compressão delta. Cada amostra: byte de evento, máscara de 1 bit por canal (1 = delta de 16 bits, 0 = 8 bits),
+   deltas só dos canais não desligados (shorted) e, no fim, valores absolutos de 32 bits para cada delta de 16 bits igual a -1. */
+function nxERD(buf){const u8=new Uint8Array(buf),dv=new DataView(buf),L=u8.length,h=nxHead(buf);
+ if(!isNatus(u8,0x91))throw new Error('arquivo .erd não é do NeuroWorks');
+ if(h.schema<8||h.schema>9)throw new Error(`versão ${h.schema} do .erd ainda não suportada`);
+ const fs=dv.getFloat64(NX_HDR,true),n=dv.getInt32(NX_HDR+8,true);if(!(fs>0)||n<1||n>1024)throw new Error('cabeçalho do .erd inválido');
+ const hb=dv.getInt32(4464,true),disc=dv.getInt32(4556,true),sh=[],ff=[];
+ for(let c=0;c<n;c++){sh.push(dv.getInt16(4560+2*c,true));ff.push(dv.getInt16(6608+2*c,true))}
+ if(ff.some(v=>v!==ff[0]))throw new Error('canais com frequências de amostragem diferentes ainda não suportados');
+ const act=[];for(let c=0;c<n;c++)if(!sh[c])act.push(c);
+ const mb=(n+7)>>3,K=act.length,min=1+mb+K;let cap=Math.max(1024,Math.ceil((L-8656)/(min+K)));
+ let out=act.map(()=>new Int32Array(cap)),cur=new Int32Array(K),big=new Uint8Array(K),N=0,o=8656,bad=0;
+ while(o<L){if(o+min>L){bad=L-o;break}const ev=u8[o];if(ev>1){bad=L-o;break}
+  const m=o+1;let p=m+mb;
+  for(let k=0;k<K;k++){const c=act[k];if(u8[m+(c>>3)]>>(c&7)&1){if(p+2>L)break;const d=dv.getInt16(p,true);p+=2;if(d===-1)big[k]=1;else{big[k]=0;cur[k]+=d}}else{if(p+1>L)break;cur[k]+=dv.getInt8(p);p++;big[k]=0}}
+  for(let k=0;k<K;k++)if(big[k]){if(p+4>L){p=L+1;break}cur[k]=dv.getInt32(p,true);p+=4}
+  if(p>L){bad=L-o;break}
+  if(N===cap){cap*=2;out=out.map(a=>{const b=new Int32Array(cap);b.set(a);return b})}
+  for(let k=0;k<K;k++)out[k][N]=cur[k];N++;o=p}
+ return {h,fs,n,hb,disc,act,N,raw:out.map(a=>a.subarray(0,N)),bad}}
+/* .etc: índice (offset, sample stamp, nº da amostra, quantidade) — mostra pausas dentro de um segmento */
+function nxETC(buf){const dv=new DataView(buf),o=[];for(let p=NX_HDR;p+16<=buf.byteLength;p+=16)o.push({stamp:dv.getInt32(p+4,true),num:dv.getInt32(p+8,true),span:dv.getInt16(p+12,true)});return o}
+/* .stc: lista de segmentos (nome do .erd, primeiro e último sample stamp) */
+function nxSTC(buf){const u8=new Uint8Array(buf),dv=new DataView(buf),o=[];for(let p=NX_HDR+56;p+272<=u8.length;p+=272){const nm=td.decode(u8.subarray(p,p+256)).split('\0')[0].trim();if(!nm)break;o.push({name:nm,start:dv.getInt32(p+256,true),end:dv.getInt32(p+260,true),num:dv.getInt32(p+264,true),span:dv.getInt32(p+268,true)})}return o}
+/* .snc: pares sample stamp -> FILETIME (UTC, 100 ns desde 1601) */
+function nxSNC(buf){const dv=new DataView(buf),o=[];for(let p=NX_HDR;p+12<=buf.byteLength;p+=12){const ft=Number(dv.getBigInt64(p+4,true));if(ft>0)o.push({stamp:dv.getInt32(p,true),ms:ft/1e4-11644473600000})}return o}
+/* texto "key tree" do NeuroWorks: (.(."Chave", valor), ...) */
+function nxStr(s){return s.replace(/\\x([0-9a-f]{1,2})/gi,(_,h)=>String.fromCharCode(parseInt(h,16))).replace(/\\(.)/g,'$1')}
+function nxKey(t,k,last){const re=new RegExp('\\(\\."'+k+'", ("(?:[^"\\\\]|\\\\.)*"|[-\\d.]+)\\)','g');let m,v=null;while((m=re.exec(t))){v=m[1];if(!last)break}
+ return v==null?null:v[0]==='"'?nxStr(v.slice(1,-1)):+v}
+/* .ent: anotações. Cada entrada é um key tree; Stamp e Text ficam no fim (chaves em ordem alfabética, depois de Data). */
+const NX_SKIP=/^(Montage:|Gain\/Filter Change|Video Recording (ON|OFF)|Impedance|Electrode Detection|Recording Analyzer|Clip Note|Persyst)/i;
+const NX_TXT={'Start Recording':'Início da gravação','Stop Recording':'Fim da gravação','Pause Recording':'Gravação pausada','Resume Recording':'Gravação retomada'};
+function nxENT(buf){const t=td.decode(new Uint8Array(buf)),ent=[];let names=null;
+ const st=[];const re=/\(\.\(\."/g;let m;while((m=re.exec(t))){const b=m.index?t.charCodeAt(m.index-1):0;if(b<32||b>126)st.push(m.index)}
+ if(!st.length)st.push(0);
+ st.forEach((a,i)=>{const s=t.slice(a,i+1<st.length?st[i+1]:t.length);
+  if(!names){const c=/\(\."ChanNames", \(((?:"[^"]*",? ?)*)\)\)/.exec(s);if(c)names=[...c[1].matchAll(/"([^"]*)"/g)].map(x=>x[1])}
+  const stamp=nxKey(s,'Stamp',1),text=nxKey(s,'Text',1);if(stamp==null||!text)return;ent.push({stamp,text:text.replace(/\s+/g,' ').trim()})});
+ return {ent,names}}
+function nxOLE(d){const u=new Date(Date.UTC(1899,11,30)+Math.round(d*864e5));return `${String(u.getUTCDate()).padStart(2,'0')}/${String(u.getUTCMonth()+1).padStart(2,'0')}/${u.getUTCFullYear()}`}
+/* x = {erd:[{name,buf}], etc:{nome:buf}, stc, snc, ent, eeg} */
+function parseNatus(x){
+ const warn=[],names=x.erd.map(e=>e.name.toLowerCase().replace(/\.erd$/,''));let segs=[];
+ if(x.stc){try{segs=nxSTC(x.stc)}catch(e){segs=[]}}
+ const key=s=>s.toLowerCase().replace(/[^a-z0-9_]/g,'');let order;
+ if(segs.length){order=segs.map(s=>({i:names.findIndex(n=>key(n)===key(s.name)),seg:s}));const miss=order.filter(o=>o.i<0).length;
+  if(miss===segs.length)order=null;else{if(miss)warn.push(`faltam ${miss} de ${segs.length} arquivos .erd do exame`);order=order.filter(o=>o.i>=0)}}
+ if(!order)order=names.map((n,i)=>({i,seg:null})).sort((a,b)=>names[a.i].localeCompare(names[b.i],'en',{numeric:true}));
+ let entInfo=null;if(x.ent){try{entInfo=nxENT(x.ent)}catch(e){warn.push('não consegui ler as anotações (.ent)')}}
+ const parts=[];for(const o of order){const d=nxERD(x.erd[o.i].buf);if(d.bad)warn.push(`${d.bad} bytes ilegíveis no fim de ${x.erd[o.i].name}`);if(d.N)parts.push({d,i:o.i,seg:o.seg})}
+ if(!parts.length)throw new Error('o exame não tem amostras');
+ const d0=parts[0].d,fs=d0.fs;
+ if(parts.some(p=>p.d.fs!==fs||p.d.n!==d0.n||p.d.act.join()!==d0.act.join()))throw new Error('segmentos do exame com configurações diferentes ainda não suportados');
+ let f=nxFactor(d0.hb,d0.n);if(!f){warn.push(`headbox ${d0.hb} desconhecido: escala dos canais pode estar errada`);f=Array(d0.n).fill(NX_EEG)}
+ f=f.map(v=>v*2**d0.disc);
+ /* sample stamp de cada amostra: segmentos (.stc) e pausas internas (.etc) */
+ const runs=[];let N=0;
+ parts.forEach(p=>{const etc=x.etc&&x.etc[names[p.i]];let br=null;
+  if(etc){try{br=nxETC(etc).filter(e=>e.span>0&&e.num>=0&&e.num<p.d.N)}catch(e){br=null}}
+  if(br&&br.length){br.forEach((e,k)=>{if(!k||e.stamp-e.num!==br[k-1].stamp-br[k-1].num)runs.push([N+e.num,e.stamp])})}
+  else runs.push([N,p.seg?p.seg.start:runs.length?runs[runs.length-1][1]+(N-runs[runs.length-1][0]):0]);
+  N+=p.d.N});
+ if(N*d0.act.length>4e8)throw new Error('exame longo demais para abrir no navegador (mais de 400 milhões de amostras)');
+ const lab=(entInfo&&entInfo.names)||[],sig=d0.act.map((c,k)=>{const L=(lab[c]||'').trim()||('Ch'+(c+1)),data=new Float32Array(N),g=-f[c];let o=0;
+  for(const p of parts){const r=p.d.raw[k];for(let i=0;i<r.length;i++)data[o+i]=r[i]*g;o+=r.length}
+  return {c,label:L,unit:f[c]===NX_AUX*2**d0.disc?'':'µV',fs,data}});
+ /* eletrodos de EOG e ECG gravados contra a referência comum: o NeuroWorks mostra o par (ROC–LOC, ECGL–ECGR), que cancela o ruído comum */
+ for(const [a,b,l] of [['LOC','ROC','LOC-ROC'],['ECGL','ECGR','ECG']]){const ia=sig.findIndex(g=>g.label.toUpperCase()===a),ib=sig.findIndex(g=>g.label.toUpperCase()===b);
+  if(ia<0||ib<0||sig[ia].unit!==sig[ib].unit)continue;const A=sig[ia].data,B=sig[ib].data,d=new Float32Array(N);for(let i=0;i<N;i++)d[i]=A[i]-B[i];
+  sig[ia]={c:sig[ia].c,label:l,unit:sig[ia].unit,fs,data:d};sig.splice(ib,1)}
+ const stampAt=i=>{let lo=0,hi=runs.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(runs[m][0]<=i)lo=m;else hi=m-1}return runs[lo][1]+(i-runs[lo][0])};
+ const idxOf=s=>{let best=null;for(const [i0,s0] of runs){if(s0<=s)best=i0+(s-s0)}return best==null?0:best};
+ const snc=x.snc?nxSNC(x.snc):[],h=d0.h,t0s=runs[0][1];
+ const msAt=s=>{if(snc.length){let r=snc[0];for(const q of snc)if(q.stamp<=s)r=q;return r.ms+(s-r.stamp)/fs*1000}return h.created*1000+(s-t0s)/fs*1000};
+ if(!snc.length)warn.push('sem o .snc: horário aproximado');
+ const ann=[];
+ for(let k=1;k<runs.length;k++){const prevEnd=runs[k-1][1]+(runs[k][0]-runs[k-1][0]),gap=(runs[k][1]-prevEnd)/fs;if(gap>=1)ann.push({t:runs[k][0]/fs,text:`Pausa ${Math.round(gap)} s`})}
+ if(entInfo)for(const e of entInfo.ent){if(NX_SKIP.test(e.text))continue;const t=Math.min(idxOf(e.stamp),N)/fs;ann.push({t,text:NX_TXT[e.text]||e.text})}
+ const clock=t=>new Date(msAt(stampAt(Math.round(t*fs))));
+ let hsex='',hbirth='';if(x.eeg){const s=td.decode(new Uint8Array(x.eeg));const g=nxKey(s,'Gender');hsex=/^(f|female|feminino)$/i.test(g||'')?'Feminino':/^(m|male|masculino)$/i.test(g||'')?'Masculino':'';
+  const b=nxKey(s,'BirthDate');if(typeof b==='number'&&b>1)hbirth=nxOLE(b)}
+ return {name:[h.first,h.middle,h.last].filter(Boolean).join(' '),start:new Date(msAt(t0s)),dur:N/fs,signals:sig,ann:ann.sort((a,b)=>a.t-b.t),src:'Natus',clock,warn:warn.join('; '),hsex,hbirth}
+}
+
 function nmPair(l){const [a,b]=l.trim().split('-').map(x=>(x||'').trim().toUpperCase()),R=/^(RF|ABS|REF)$/;
  if(R.test(b))return [canon(a)];if(R.test(a))return [canon(b)];if(/^(CAR|MED|AVG|LAR)$/.test(b))return [canon(a),'AVG'];return [canon(a),canon(b)]}
 function parseMontDAT(buf){const u8=new Uint8Array(buf),dv=new DataView(buf),out=[];let p=4;
@@ -933,7 +1030,7 @@ function qeeg(rec,opt={}){
  for(let k=1;k<K;k++){const f=k*df;if(f<6||f>13)continue;let s=0;for(const i of post)s+=A[i][k];if(s>pv){pv=s;pk=f}}
  return {n,rej,mode,abs,rel,chs,peak:pk,ref:ears?'A1+A2':'sem A1/A2'}
 }
-if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,parseICelera,isICelera,readMDB,isBW,parseBW,readEvt,readFas,buildMontage,derive,applyFilters,canon};return}
+if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,parseICelera,isICelera,readMDB,parseNatus,isNatus,nxERD,nxENT,nxSTC,nxSNC,nxETC,isBW,parseBW,readEvt,readFas,buildMontage,derive,applyFilters,canon};return}
 /* ===== DEMO sintético ===== */
 function demo(){
  const fs=256,T=120,N=fs*T,names='FP1 FP2 F7 F3 FZ F4 F8 T3 C3 CZ C4 T4 T5 P3 PZ P4 T6 O1 O2 A1 A2'.split(' ');
@@ -1036,15 +1133,16 @@ function savePage(){if(!rec)return;const o=S(),k=pos.toFixed(2)+o.mont;if(pages.
 let ft;function flash(t,ms=1600){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(ft);ft=setTimeout(()=>$('toast').hidden=true,ms)}
 async function openFiles(list,pick){const fs=[...list];if(!fs.length)return;
  if(window.eegNative&&!pick){const e0=fs.find(f=>/\.(ex\d|eeg)$/i.test(f.name));if(e0&&!fs.some(f=>/\.(evt|evxml)$/i.test(f.name))){try{for(const s of await window.eegNative.siblings(e0))fs.push(new File([s.data],s.name))}catch(err){}}}
- const base=f=>f.name.replace(/\.[^.]+$/,'').toLowerCase(),exs=fs.filter(f=>/\.(ex\d|eeg)$/i.test(f.name)&&f.size>1000),ices=[];
- if(!exs.length)for(const f of fs.filter(f=>/\.dat$/i.test(f.name)&&f.size>IC_CH0+IC_CW))if(isICelera(new Uint8Array(await f.slice(0,IC_CH0+IC_CW).arrayBuffer())))ices.push(f);
- const cand=exs.length?exs:ices;
+ const nxStem=f=>f.name.replace(/\.[^.]+$/,'').replace(/_\d+$/,'').toLowerCase(),nxm=[...new Map(fs.filter(f=>/\.erd$/i.test(f.name)).map(f=>[nxStem(f),f])).values()];
+ const base=f=>f.name.replace(/\.[^.]+$/,'').toLowerCase(),exs=nxm.length?[]:fs.filter(f=>/\.(ex\d|eeg)$/i.test(f.name)&&f.size>1000),ices=[];
+ if(!exs.length&&!nxm.length)for(const f of fs.filter(f=>/\.dat$/i.test(f.name)&&f.size>IC_CH0+IC_CW))if(isICelera(new Uint8Array(await f.slice(0,IC_CH0+IC_CW).arrayBuffer())))ices.push(f);
+ const cand=exs.length?exs:nxm.length?nxm:ices;
  if(!pick&&cand.length>1){const box=$('empty');box.hidden=false;box.querySelector('.card').innerHTML='<h2>Escolha o exame</h2><p>Esta pasta tem '+cand.length+' exames.</p><div id="exlist" class="row" style="flex-direction:column;align-items:stretch"></div>';
-  cand.sort((a,b)=>a.name.localeCompare(b.name)).forEach((f,i)=>{const b=document.createElement('button');b.textContent=(isAnon()?'Exame '+(i+1):f.name.replace(/\.(ex\d|eeg|dat)$/i,''))+'  ·  '+(f.size/1e6).toFixed(1)+' MB';b.style.textAlign='left';b.onclick=()=>openFiles(fs,f);$('exlist').append(b)});$('meta').textContent='Pasta com vários exames';return}
- const ex=exs.length?pick||exs[0]:null,ice=!ex&&ices.length?pick||ices[0]:null;
- if(!ex&&!ice&&!fs.some(f=>/\.(edf|bdf|rec)$/i.test(f.name))){$('meta').textContent='Não achei .EX0, .EEG (BW), .DAT do iCelera nem .EDF. Recebi: '+fs.slice(0,8).map(f=>f.name).join(', ')+(fs.length>8?'…':'');return}
+  cand.sort((a,b)=>a.name.localeCompare(b.name)).forEach((f,i)=>{const b=document.createElement('button');b.textContent=(isAnon()?'Exame '+(i+1):f.name.replace(/(_\d+)?\.(ex\d|eeg|dat|erd)$/i,''))+'  ·  '+(f.size/1e6).toFixed(1)+' MB';b.style.textAlign='left';b.onclick=()=>openFiles(fs,f);$('exlist').append(b)});$('meta').textContent='Pasta com vários exames';return}
+ const ex=exs.length?pick||exs[0]:null,ice=!ex&&ices.length?pick||ices[0]:null,nx=!ex&&!ice&&nxm.length?pick||nxm[0]:null;
+ if(!ex&&!ice&&!nx&&!fs.some(f=>/\.(edf|bdf|rec)$/i.test(f.name))){$('meta').textContent='Não achei .EX0, .EEG (BW), .DAT do iCelera, .ERD do Natus nem .EDF. Recebi: '+fs.slice(0,8).map(f=>f.name).join(', ')+(fs.length>8?'…':'');return}
  try{let r,nm,xml='';
-  if(ex&&/\.eeg$/i.test(ex.name)){const ab=await ex.arrayBuffer();if(!isBW(ab))throw new Error('Este .EEG não é do BW/Neurovirtual (formato ainda não suportado)');const b=base(ex),ev=fs.find(f=>/\.evxml$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.evxml$/i.test(f.name));
+  if(ex&&/\.eeg$/i.test(ex.name)){const ab=await ex.arrayBuffer();if(!isBW(ab))throw new Error(isNatus(new Uint8Array(ab),0x90)?'Este .eeg é de um exame Natus: abra a pasta inteira do exame (o sinal fica nos arquivos .erd)':'Este .EEG não é do BW/Neurovirtual (formato ainda não suportado)');const b=base(ex),ev=fs.find(f=>/\.evxml$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.evxml$/i.test(f.name));
    const mo=fs.find(f=>/\.montages$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.montages$/i.test(f.name));r=parseBW(ab,{evxml:ev?await ev.text():'',mont:mo?await mo.arrayBuffer():null});nm=ex.name;if(!ev&&!window.eegNative)setTimeout(()=>flash('Aberto sem eventos. Para trazê-los, use Abrir pasta (a pasta do exame). No app instalado isso é automático.'),600)}
   else if(ex){const b=base(ex),pick=re=>fs.find(f=>base(f)===b&&re.test(f.name))||fs.find(f=>re.test(f.name));
    const e=pick(/\.evt$/i),fa=pick(/\.fas$/i),xm=pick(/\.xml$/i);xml=xm?await xm.text():'';
@@ -1053,6 +1151,12 @@ async function openFiles(list,pick){const fs=[...list];if(!fs.length)return;
    const ff=pick(/\.fft$/i);if(ff){const ep=readFFT(await ff.arrayBuffer());const ok=ep.filter(x=>x.t<r.dur&&r.clock(x.t).toTimeString().slice(0,8)===x.clk);r.fft=ok.length===ep.length&&ok.length?ok.map(x=>x.t):[];if(ep.length&&!r.fft.length)setTimeout(()=>flash('O .fft não é deste exame: mapa em modo automático'),400)}}
   else if(ice){const b=base(ice),md=fs.find(f=>/\.mdb$/i.test(f.name)&&base(f)===b)||(ices.length===1&&fs.filter(f=>/\.mdb$/i.test(f.name)).length===1?fs.find(f=>/\.mdb$/i.test(f.name)):null);
    r=parseICelera(await ice.arrayBuffer(),{mdb:md&&await md.arrayBuffer()});nm=ice.name;if(r.note){const n=r.note;setTimeout(()=>flash(n,6000),400)}}
+  else if(nx){const st=nxStem(nx),of=f=>nxStem(f)===st,one=re=>fs.find(f=>of(f)&&re.test(f.name)),buf=async f=>f?await f.arrayBuffer():null,erd=[],etc={};
+   for(const f of fs.filter(f=>of(f)&&/\.erd$/i.test(f.name)))erd.push({name:f.name,buf:await f.arrayBuffer()});
+   for(const f of fs.filter(f=>of(f)&&/\.etc$/i.test(f.name)))etc[f.name.toLowerCase().replace(/\.etc$/,'')]=await f.arrayBuffer();
+   const stc=one(/\.stc$/i),snc=one(/\.snc$/i),ent=one(/\.ent$/i);
+   r=parseNatus({erd,etc,stc:await buf(stc),snc:await buf(snc),ent:await buf(ent),eeg:await buf(one(/\.eeg$/i))});nm=nx.name.replace(/_\d+\.erd$/i,'.erd');
+   if(!stc||!snc||!ent){const n='Para trazer horários e anotações, abra a pasta inteira do exame Natus (faltou '+[[stc,'.stc'],[snc,'.snc'],[ent,'.ent']].filter(a=>!a[0]).map(a=>a[1]).join(', ')+')';setTimeout(()=>flash(n,6000),400)}}
   else{const f=fs.find(f=>/\.(edf|bdf|rec)$/i.test(f.name))||fs[0];r=parseEDF(await f.arrayBuffer());nm=f.name}
   if(!r.signals.length)throw new Error('Sem canais de sinal');
   const tag=t=>{const m=new RegExp(`<${t}>([^<]*)</${t}>`).exec(xml);return m?m[1].trim():''};r.sex=tag('Sexo')||r.hsex||'';r.birth=tag('DataNasc')||r.hbirth||'';r.age=tag('Idade');if(!r.age&&r.birth){const [d,m,y]=r.birth.split('/').map(Number),st=r.start;let a=st.getFullYear()-y;if(st.getMonth()+1<m||(st.getMonth()+1===m&&st.getDate()<d))a--;r.age=String(a)}
