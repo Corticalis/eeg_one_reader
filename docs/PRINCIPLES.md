@@ -39,6 +39,10 @@ These rules come from the project owner and apply to every change.
   exam date), because physicians take it straight to Corticalis, unless the
   user turns on **Anonymize**.
 - There is no "this is not a report" footer in the PDF, by the owner's choice.
+- On screen, the app does state that it is a study tool: a first-run notice
+  ("Li e concordo") says it does not generate reports, is not a medical device
+  and does not replace the device's official software, and a small fixed
+  footer reads "Material de estudo · não é laudo". The PDF stays without it.
 
 ## Audience
 
