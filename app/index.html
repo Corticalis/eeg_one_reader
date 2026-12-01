@@ -619,7 +619,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
  <label>Código do exame <input id="Acode" type="text"></label>
  <label class="ck"><input type="checkbox" id="Asex" checked> Manter sexo e idade (em anos)</label>
  <label class="ck"><input type="checkbox" id="Adate"> Manter data e hora do exame</label>
- <label class="ck"><input type="checkbox" id="Aev" checked> Incluir eventos, fases e anotações</label>
+ <label class="ck"><input type="checkbox" id="Aev"> Incluir eventos, fases e anotações</label>
  <p class="mut" id="Ainfo"></p>
  <div class="row"><button id="Acaso" title="Para grupos e aulas: abre o exame, troca montagem, filtro e sensibilidade, mas sem laudo, mapa ou edição. Mais leve e adaptado ao celular">Exportar caso (só visualização)</button><button id="Ahtml" title="Um único arquivo .html com o leitor e o exame: quem recebe dá dois cliques e o traçado já abre">Exportar HTML já aberto</button><button id="Ago" class="pri">Exportar EDF anônimo</button></div>
 </div></div>
@@ -1132,6 +1132,7 @@ function savePage(){if(!rec)return;const o=S(),k=pos.toFixed(2)+o.mont;if(pages.
  pages.push({k,t0:pos,sec:o.page,mont:o.mont,sens:o.sens,lff:o.lff,hff:o.hff,notch:o.notch,hid:new Set(hid)});pages.sort((a,b)=>a.t0-b.t0);flash(`Página ${fmtT(pos)} gravada`);listEvents()}
 let ft;function flash(t,ms=1600){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(ft);ft=setTimeout(()=>$('toast').hidden=true,ms)}
 async function openFiles(list,pick){const fs=[...list];if(!fs.length)return;
+ /* window.eegNative only exists in the optional desktop wrapper (Electron) of the original reader, github.com/marcelouftm-hash/one-global-eeg-reader; on the web it is undefined and these branches are skipped. */
  if(window.eegNative&&!pick){const e0=fs.find(f=>/\.(ex\d|eeg)$/i.test(f.name));if(e0&&!fs.some(f=>/\.(evt|evxml)$/i.test(f.name))){try{for(const s of await window.eegNative.siblings(e0))fs.push(new File([s.data],s.name))}catch(err){}}}
  const nxStem=f=>f.name.replace(/\.[^.]+$/,'').replace(/_\d+$/,'').toLowerCase(),nxm=[...new Map(fs.filter(f=>/\.erd$/i.test(f.name)).map(f=>[nxStem(f),f])).values()];
  const base=f=>f.name.replace(/\.[^.]+$/,'').toLowerCase(),exs=nxm.length?[]:fs.filter(f=>/\.(ex\d|eeg)$/i.test(f.name)&&f.size>1000),ices=[];
@@ -1367,7 +1368,7 @@ async function saveBlob(blob,fn,ok){
  if(dl){try{await dl.save({filename:fn,data:blob});flash(ok)}catch(e){flash(e&&e.code==='declined'?'Download cancelado':'Não foi possível salvar: '+(e.message||e.code))}}
  else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fn;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);flash(ok)}}
 $('anonbtn').onclick=()=>{if(!rec){flash('Abra um exame primeiro');return}$('Acode').value=anonCode();
- const nu=events().filter(e=>e.u).length;$('Ainfo').textContent=`${rec.signals.length} canais · ${fmtR(rec.dur)}`+(nu?` · Confira se as ${nu} anotações suas não citam o nome do paciente.`:'');$('dlgA').hidden=false};
+ $('Aev').checked=false;const ne=events().length;$('Ainfo').textContent=`${rec.signals.length} canais · ${fmtR(rec.dur)}`+(ne?` · ${ne} eventos ficam de fora por padrão: eventos do aparelho e anotações podem conter nomes (por exemplo, notas da técnica). Só marque se conferiu todos.`:'');$('dlgA').hidden=false};
 $('Aclose').onclick=()=>$('dlgA').hidden=true;
 $('dlgA').addEventListener('click',e=>{if(e.target.id==='dlgA')$('dlgA').hidden=true});
 $('Ago').onclick=async()=>{if(!rec)return;const b=$('Ago');b.disabled=true;b.textContent='Gerando…';
