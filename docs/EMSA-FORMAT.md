@@ -3,7 +3,7 @@
 Notes on the files written by EMSA Equipamentos Médicos EEG software (version 4.6.0.12
 in the sample exam). The reader opens the signal from the `.PLG`, the segment times
 from the `.HOR` and the marks from the `.LBK`. These notes were derived by inspecting
-one exam and cross-checking with the EMSA reader in
+two exams, a vendor printout, and cross-checking with the EMSA reader in
 [BioSig](https://biosig.sourceforge.net/) (`biosig4c++/biosig.c`); no vendor software
 was decompiled or disassembled.
 
@@ -53,29 +53,37 @@ plus Oz, A1, A2 and `FOTO`.
 
 ### Scale and polarity
 
-The reader uses **0.1 µV per unit**, the factor BioSig uses for this format. It has
-not yet been checked against a printout from the EMSA software. Stored values are
-drawn as they are (negative up): eye blinks show the expected downward deflection in
-`Fp1-F7` and `Fp2-F8`.
+The reader uses **0.1 µV per unit**, the factor BioSig uses for this format, and
+draws stored values as they are (negative up).
+
+This was checked against a PDF printed by the EMSA software for a second exam
+(10 pages, longitudinal bipolar montage, 100 µV/cm). The printout keeps the traces as
+vector paths with one point per sample, so each printed channel was matched sample
+by sample to the same derivation computed from the `.PLG`, using the 100 µV
+calibration bar of each page as the vertical reference. Across 18 channels on every
+page the correlation was above 0.99, the polarity matched without inversion, and the
+fitted factor was 0.095 to 0.098 µV per unit (median 0.097), within 3% of 0.1. The
+small gap is in line with the vendor's display filters and the drawing precision of
+the printout. The page times printed by EMSA count recorded seconds, without pauses.
 
 ### Status channel (`FOTO`)
 
 The channel of type `F` holds a recording-mode code, and −32764 for the 15 ms of each
-flash during photic stimulation. Codes seen in the sample exam, with the reader's
-names:
+flash during photic stimulation. Codes seen in two exams, with the reader's names:
 
 | Code | Name | Evidence |
 |---|---|---|
-| 0 | (none) | first segment, before the protocol starts |
-| 1 | Olhos abertos | alternates with 8; less occipital alpha |
-| 8 | Olhos fechados | alternates with 1; more occipital alpha |
-| 4 | Fotoestimulação | flashes present; matches the `.LBK` photic marks |
-| 2 | Hiperpneia | about 4 minutes, right after photic stimulation |
-| 3 | Pós-hiperpneia | about 100 s, right after code 2 |
-| 9 | shown as "Modo 9" | last 20 minutes, meaning unknown |
+| 0 | Repouso | printed as REPOUSO by the EMSA software |
+| 9 | Sonolência | printed as SONOLÊNCIA |
+| 4 | Foto estímulo | printed as FOTO ESTÍMULO; flashes present; matches the `.LBK` marks |
+| 2 | Hiperpneia | printed as HIPERPNÉIA |
+| 3 | Pós-hiperpneia | printed as PÓS-HIPERPNÉIA |
+| 1 | Olhos abertos | not printed; alternates with 8, less occipital alpha |
+| 8 | Olhos fechados | not printed; alternates with 1, more occipital alpha |
 
-The names for 1, 8, 2 and 3 are inferred and should be confirmed against the EMSA
-software. The reader adds an event at each code change and turns the flashes into a
+Names for codes 1 and 8 are inferred. The EMSA printouts also show a SONO INDUZIDO
+(induced sleep) mode whose code has not been seen yet; unknown codes are shown as
+"Modo N". The reader adds an event at each code change and turns the flashes into a
 `Foto` marker trace.
 
 ## `.HOR`
@@ -96,6 +104,6 @@ the first photic mark lands 0.27 s before the first recorded flash.
 
 ## Known gaps
 
-- Scale not yet confirmed against the vendor printout.
-- Meaning of status code 9 and of the unread channel-header fields.
+- Codes for eyes open/closed are inferred, and the code for induced sleep is unknown.
+- Meaning of the unread channel-header fields.
 - `.OBS`, `.PPM` and `.PSL` were empty in the sample exam.

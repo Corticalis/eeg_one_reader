@@ -46,8 +46,8 @@ function makePLG({ labels = ['Fp1', 'F7', 'O1'], fs = 200, seconds = 4 } = {}) {
   const data = Buffer.alloc(n * ns * 2);
   for (let i = 0; i < n; i++) {
     for (let c = 0; c < labels.length; c++) data.writeInt16LE((c + 1) * 100 + (i % 50), (i * ns + c) * 2);
-    // status: eyes open for the first second, eyes closed after, one flash at 2.5 s
-    const mode = i < fs ? 1 : 8;
+    // status: rest for the first second, drowsiness after, one flash at 2.5 s
+    const mode = i < fs ? 0 : 9;
     data.writeInt16LE(i === fs * 2.5 ? -32764 : mode, (i * ns + labels.length) * 2);
   }
   const buf = Buffer.concat([head, data]);
@@ -96,7 +96,7 @@ test('reads header, channels, and multiplexed samples', () => {
 
 test('turns status codes into events and ignores flashes', () => {
   const r = core.parseEMSA(makePLG(), { hor: '000000|100500\r\n' });
-  assert.deepStrictEqual(r.ann.map((a) => [a.t, a.text]), [[0, 'Olhos abertos'], [1, 'Olhos fechados']]);
+  assert.deepStrictEqual(r.ann.map((a) => [a.t, a.text]), [[0, 'Repouso'], [1, 'Sonolência']]);
 });
 
 test('maps .HOR segments to clock time and marks pauses', () => {

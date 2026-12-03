@@ -992,10 +992,10 @@ function parseNatus(x){
 /* ===== EMSA (.PLG + .HOR + .LBK) =====
    Formato decifrado a partir de um exame real (ver docs/EMSA-FORMAT.md).
    .PLG: cabeçalho de 1024 bytes ("PBJ", nº de canais no byte 3, frequência no byte 9) + 512 bytes por canal, depois int16 LE multiplexado (amostra 1 de todos os canais, amostra 2...).
-   Escala 0,1 µV por unidade (mesma do BioSig); ainda não conferida contra a impressão do software da EMSA.
+   Escala 0,1 µV por unidade (mesma do BioSig): conferida contra a impressão do próprio software (ajuste de 0,097 µV, r > 0,99 em 18 canais e 10 páginas), sem inverter o sinal.
    O canal FOTO é de estado: código do modo de gravação (olhos, foto, hiperpneia) e -32764 durante cada flash.
    .HOR: "segundo|hhmmss" no início de cada trecho gravado (as pausas ficam entre eles). .LBK: marcações de 69 bytes com hora de início, fim e texto. */
-const EM_UV=0.1,EM_FLASH=-32764,EM_MODE={1:'Olhos abertos',8:'Olhos fechados',4:'Fotoestimulação',2:'Hiperpneia',3:'Pós-hiperpneia'};
+const EM_UV=0.1,EM_FLASH=-32764,EM_MODE={0:'Repouso',9:'Sonolência',4:'Foto estímulo',2:'Hiperpneia',3:'Pós-hiperpneia',1:'Olhos abertos',8:'Olhos fechados'};
 function isEMSA(u8){return u8.length>=1024&&u8[0]===0x50&&u8[1]===0x42&&u8[2]===0x4a&&u8[3]>0}
 function emHOR(t){const o=[];for(const m of String(t||'').matchAll(/(\d+)\|(\d\d)(\d\d)(\d\d)/g))o.push({s:+m[1],sec:+m[2]*3600+ +m[3]*60+ +m[4]});return o.sort((a,b)=>a.s-b.s)}
 function emLBK(buf){const u8=new Uint8Array(buf),o=[],hms=p=>{if(u8[p]!==8)return null;const m=/^(\d\d):(\d\d):(\d\d)$/.exec(td.decode(u8.subarray(p+1,p+9)));return m?+m[1]*3600+ +m[2]*60+ +m[3]:null};
@@ -1014,9 +1014,9 @@ function parseEMSA(buf,x={}){
  const st=ch.findIndex(c=>c.type==='F'||/^foto$/i.test(c.label)),sig=[];
  for(let k=0;k<ns;k++){if(k===st)continue;const d=new Float32Array(N);for(let i=0,p=h0+2*k;i<N;i++,p+=2*ns)d[i]=dv.getInt16(p,true)*EM_UV;sig.push({label:ch[k].label,unit:'µV',fs,data:d})}
  const ann=[];
- if(st>=0){const f=new Float32Array(N);let mode=0;
+ if(st>=0){const f=new Float32Array(N);let mode=null;
   for(let i=0,p=h0+2*st;i<N;i++,p+=2*ns){const v=dv.getInt16(p,true);if(v===EM_FLASH){f[i]=100;continue}
-   if(v!==mode&&v>=0){mode=v;if(v)ann.push({t:i/fs,text:EM_MODE[v]||('Modo '+v)})}}
+   if(v!==mode&&v>=0){mode=v;ann.push({t:i/fs,text:EM_MODE[v]||('Modo '+v)})}}
   sig.push({label:'Foto',unit:'',fs,data:f})}
  const sx=String.fromCharCode(u8[203]).toUpperCase(),hsex=sx==='F'?'Feminino':sx==='M'?'Masculino':'';
  const b=ps(169,8),hbirth=/^\d{8}$/.test(b)?`${b.slice(6)}/${b.slice(4,6)}/${b.slice(0,4)}`:'';
