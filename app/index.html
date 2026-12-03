@@ -1270,7 +1270,7 @@ function drawMaps(c,W,H,q,kind='abs'){
  const R=Math.min(W/9,H/5.4);BANDS.forEach(([b,lo,hi],i)=>{const v=q[kind][b],arr=Object.values(v),cx=W*(.2+.31*(i%3)),cy=H*(i<3?.32:.76);head(c,cx,cy,R,v,Math.min(...arr),Math.max(...arr),b,`${hz(lo)} - ${hz(hi)} Hz`)})}
 const HCOL=['#a6caf0','#c0dcc0','#a0a0a4','#808080','#c0c0c0','#808000'];
 function drawHist(c,W,H,q){
- const f=H/38;mapHeader(c,W,f,'Histograma geral (percentual relativo por banda)',q);
+ const f=H/38;if(!q||!q.n){c.fillStyle='#fff';c.fillRect(0,0,W,H);c.fillStyle='#111';c.font=`${f}px sans-serif`;c.fillText('Sem períodos suficientes para o histograma.',f,2*f);return}mapHeader(c,W,f,'Histograma geral (percentual relativo por banda)',q);
  const L=[[null,'FP1',null,'FP2',null],['F7','F3','FZ','F4','F8'],['T3','C3','CZ','C4','T4'],['T5','P3','PZ','P4','T6'],[null,'O1','OZ','O2',null]];
  const cw=W/5.3,ch=(H-f*3)/5,bw=cw*.62,bh=ch*.58;
  L.forEach((row,r)=>row.forEach((e,k)=>{if(!e||!q.rel.Delta[e])return;const x0=f*1.5+k*cw*1.02,y0=f*3+r*ch,px=x0+cw*.12,py=y0+ch*.12;
@@ -1281,7 +1281,8 @@ function drawHist(c,W,H,q){
   if(k===4||e==='FP2'){c.textAlign='left';['50%','37%','25%','12%'].forEach((t,i)=>c.fillText(t,px+bw+f*.3,py+bh*i/4+f*.2))}}));
  c.textAlign='left';c.font=`${f*.7}px Arial,sans-serif`;c.fillStyle='#333';c.fillText(`Pico posterior (O1/O2/P3/P4): ${hz(q.peak)} Hz`,f,H-f*.8)}
 function mapNow(){if(!rec)return null;if(!Q){if(mapEp.length)Q=qeeg(rec,{epochs:mapEp,mode:'manual'});else if(fftEp.length)Q=qeeg(rec,{epochs:fftEp,mode:'fft'});else Q=qeeg(rec)}return Q}
-function showMap(){const q=mapNow(),c=$('Lmap');c.width=1435;c.height=950;drawMaps(c.getContext('2d'),c.width,c.height,q,$('Lkind').value==='rel'?'rel':'abs')}
+function mapWhy(q){return !q?'o exame não tem os canais do mapa (10-20)':q.rej?`todos os ${q.rej} períodos foram rejeitados por artefato: marque épocas limpas com a tecla S`:'marque épocas com a tecla S'}
+function showMap(){const q=mapNow(),c=$('Lmap');c.width=1435;c.height=950;drawMaps(c.getContext('2d'),c.width,c.height,q,$('Lkind').value==='rel'?'rel':'abs');if(!q||!q.n){const x=c.getContext('2d'),f=c.height/38;x.fillStyle="#111";x.font=`${f}px sans-serif`;x.fillText(mapWhy(q).replace(/^./,m=>m.toUpperCase())+'.',f,3.5*f)}}
 let mode=null;function setMode(m){mode=mode===m?null:m;document.body.classList.toggle('m-ann',mode==='ann');$('ann').classList.toggle('on',mode==='ann');if(mode==='ann')flash('Clique no ponto do traçado e digite a anotação (Esc sai)');document.body.classList.toggle('m-ep',mode==='ep');document.body.classList.toggle('m-meas',mode==='meas');$('mp').classList.toggle('on',mode==='ep');$('msr').classList.toggle('on',mode==='meas');if(mode==='ep')flash('Clique no traçado para marcar épocas de 2 s (Esc sai)');if(mode==='meas')flash('Clique e arraste sobre a onda para medir (Esc sai)');meas=[];draw()}
 function epLabel(){$('mp').querySelector('.lb').textContent=mapEp.length?`Épocas do mapa (${mapEp.length})`:'Épocas do mapa'}
 function toggleEpoch(t){if(!rec)return;const i=mapEp.findIndex(s=>t>=s&&t<s+2);if(i>=0)mapEp.splice(i,1);else{let s0=Math.max(0,Math.min(rec.dur-2,t-1));mapEp.push(+s0.toFixed(3));mapEp.sort((a,b)=>a-b)}Q=null;epLabel();draw()}
@@ -1313,10 +1314,10 @@ async function buildPDF(){
  if($('Linct').checked&&pages.length){const PX=8,W=287*PX,H=186*PX,c=document.createElement('canvas');c.width=W;c.height=H;const cx=c.getContext('2d');
   for(const p of pages){const ch=buildMontage(rec,montDef(p.mont)||MONT['DUPLA-BANANA']);render(cx,W,H,{...p,chans:ch,pxmm:PX,font:22,lw:1.6,meas:[]});
    page();cap(`${fmtT(p.t0)}-${fmtT(p.t0+p.sec)} · ${p.mont.replace('★ ','')} · ${p.sens} uV/mm · ${filt(p)}`);doc.addImage(c.toDataURL('image/jpeg',.88),'JPEG',5,11,287,186)}}
- if($('Lincm').checked){const q=mapNow(),c=document.createElement('canvas');c.width=2870;c.height=1900;
+ if($('Lincm').checked){const q=mapNow();if(!q||!q.n){if(!doc)throw new Error('Sem períodos para o mapa: '+mapWhy(q));flash('Mapa omitido: '+mapWhy(q))}else{const c=document.createElement('canvas');c.width=2870;c.height=1900;
   const kk=$('Lkind').value==='both'?['abs','rel']:[$('Lkind').value];for(const kd of kk){drawMaps(c.getContext('2d'),c.width,c.height,q,kd);
   page();cap(`Mapa de potência (${kd==='rel'?'relativa':'absoluta'})`);doc.addImage(c.toDataURL('image/jpeg',.9),'JPEG',5,11,287,190)}
-  drawHist(c.getContext('2d'),c.width,c.height,q);page();cap('Histograma de potência');doc.addImage(c.toDataURL('image/jpeg',.9),'JPEG',5,11,287,190)}
+  drawHist(c.getContext('2d'),c.width,c.height,q);page();cap('Histograma de potência');doc.addImage(c.toDataURL('image/jpeg',.9),'JPEG',5,11,287,190)}}
  if(!doc)throw new Error('Nada para exportar: grave telas (tecla G) ou marque o mapa');
  return doc.output('blob')}
 /* ===== Tela do apoiador durante a geração do PDF =====
