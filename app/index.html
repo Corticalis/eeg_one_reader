@@ -734,12 +734,13 @@ function run(x,[b0,b1,b2,a1,a2]){let x1=x[0],x2=x[0],y1=x[0]*(b0+b1+b2)/(1+a1+a2
  if(!isFinite(y1))y1=y2=0;
  for(let i=0;i<x.length;i++){const v=x[i],y=b0*v+b1*x1+b2*x2-a1*y1-a2*y2;x2=x1;x1=v;y2=y1;y1=y;x[i]=y}}
 function filtfilt(x,co){run(x,co);x.reverse();run(x,co);x.reverse()}
+/* filtfilt passa o biquad duas vezes. Para o conjunto cair -3 dB (70,7%) na frequência escolhida, como nos aparelhos de EEG, cada passagem usa um corte deslocado por FF_K; a conta é feita na frequência pré-distorcida (tan) para valer também perto de fs/2 (ex.: 70 Hz a 200 Hz) */
 const FF_K=Math.pow(Math.SQRT2-1,-.25);
+const ffCut=(f,fs,k)=>fs/Math.PI*Math.atan(k*Math.tan(Math.PI*f/fs));
 function applyFilters(x,fs,lff,hff,notch){
  let m=0;for(const v of x)m+=v;m/=x.length||1;for(let i=0;i<x.length;i++)x[i]-=m;
- /* filtfilt passa o biquad duas vezes: cada passagem é ajustada para que o conjunto caia só -3 dB (70,7%) na frequência escolhida, como nos aparelhos de EEG */
- if(lff>0&&lff<fs/2)filtfilt(x,biquad('hp',lff/FF_K,fs,Math.SQRT1_2));
- if(hff>0&&hff<fs/2)filtfilt(x,biquad('lp',Math.min(hff*FF_K,fs*.45),fs,Math.SQRT1_2));
+ if(lff>0&&lff<fs/2)filtfilt(x,biquad('hp',ffCut(lff,fs,1/FF_K),fs,Math.SQRT1_2));
+ if(hff>0&&hff<fs/2)filtfilt(x,biquad('lp',ffCut(hff,fs,FF_K),fs,Math.SQRT1_2));
  if(notch>0&&notch<fs/2)filtfilt(x,biquad('n',notch,fs,notch/2));
  return x
 }
@@ -1095,22 +1096,22 @@ function render(c,W,H,st){
  const ch=st.hid&&st.hid.size?st.chans.filter(cc=>!st.hid.has(cc.label)):st.chans,n=ch.length,rh=H/(n+.5),scale=st.pxmm/st.sens;
  c.font=`${f}px "IBM Plex Mono",monospace`;c.textBaseline='middle';
  const pad=Math.min(20,Math.max(2,st.lff?3/st.lff:2));
- /* R = pixels físicos por unidade do canvas (2 em telas retina): o traço usa a resolução real da tela, com linha fina de 1 pixel físico */
+ /* R = pixels físicos por unidade do canvas (2 em telas retina, 1,25 a 1,75 no Windows com escala): o traço usa a resolução real da tela, com colunas alinhadas ao pixel físico; em telas de alta densidade a linha tem 0,75 px CSS (nunca menos de 1 pixel físico), preta e nítida sem engrossar */
  const R=st.lw?1:Math.max(1,Math.abs(c.getTransform?c.getTransform().a:1)||1);
  let mres=null;
  ch.forEach((cc,ci)=>{const g=rec.signals[cc.a],fs=g.fs,y0=rh*(ci+.75);
   c.fillStyle=cc.aux?C('--mute'):C('--ink');c.fillText(cc.label,f/2,y0);
   const N=g.data.length,a=Math.max(0,Math.floor((t0-pad)*fs)),b=Math.min(N,Math.ceil((t0+sec+pad)*fs));if(b-a<4)return;
-  let d=derive(rec,cc,a,b);d=(!cc.aux||/EMG|EOG|LOC|ROC/i.test(cc.label))?applyFilters(d,fs,st.lff,st.hff,st.notch):applyFilters(d,fs,0,0,st.notch);
+  let d=derive(rec,cc,a,b);d=(!cc.aux||/EMG|EOG|LOC|ROC|^E[12]$/i.test(cc.label))?applyFilters(d,fs,st.lff,st.hff,st.notch):applyFilters(d,fs,0,0,st.notch);
   const k=cc.aux&&/ECG|EKG/i.test(cc.label)?scale/10:scale;
   if(st.meas&&st.meas.length===2&&st.meas[0].ch===ci){const ta=Math.min(st.meas[0].t,st.meas[1].t),tb=Math.max(st.meas[0].t,st.meas[1].t),ia=Math.max(0,Math.round(ta*fs)-a),ib=Math.min(d.length-1,Math.round(tb*fs)-a);
    if(ib-ia>=2){let mn=1e9,mx=-1e9,imn=ia,imx=ia,m=0;for(let i=ia;i<=ib;i++){const v=d[i];m+=v;if(v<mn){mn=v;imn=i}if(v>mx){mx=v;imx=i}}m/=(ib-ia+1);let zc=0;for(let i=ia+1;i<=ib;i++)if((d[i-1]-m)*(d[i]-m)<0)zc++;
     mres={ch:cc.label,y0,k,ta,tb,dur:tb-ta,pp:mx-mn,tmx:(a+imx)/fs,vmx:mx,tmn:(a+imn)/fs,vmn:mn,f:zc/2/((ib-ia)/fs)}}}
-  c.save();c.beginPath();c.rect(gut,y0-rh*1.6,pw,rh*3.2);c.clip();c.strokeStyle=C('--trace');c.lineWidth=st.lw||Math.max(1,R/2)/R;c.lineJoin='round';c.beginPath();
-  const i0=Math.floor(t0*fs)-a,i1=Math.min(b-a,Math.ceil((t0+sec)*fs)-a),cols=Math.floor(pw*R),spp=(i1-i0)/cols;
+  c.save();c.beginPath();c.rect(gut,y0-rh*1.6,pw,rh*3.2);c.clip();c.strokeStyle=C('--trace');c.lineWidth=st.lw||Math.max(1/R,.75);c.lineJoin='round';c.beginPath();
+  const i0=Math.floor(t0*fs)-a,i1=Math.min(b-a,Math.ceil((t0+sec)*fs)-a),gx=Math.round(gut*R),cols=Math.floor(pw*R),spp=(i1-i0)/cols;
   if(spp<=1.5){for(let i=i0;i<i1;i++){const px=x((a+i)/fs),py=y0+d[i]*k;i===i0?c.moveTo(px,py):c.lineTo(px,py)}}
   else for(let p=0;p<cols;p++){const s=i0+Math.floor(p*spp),e=Math.min(i1,i0+Math.floor((p+1)*spp));if(e<=s)continue;let mn=1e9,mx=-1e9;for(let i=s;i<e;i++){const v=d[i];if(v<mn)mn=v;if(v>mx)mx=v}
-   const X=gut+(p+.5)/R,a1=y0+d[s]*k,a2=y0+d[e-1]*k,up=d[s]<d[e-1];p===0?c.moveTo(X,a1):c.lineTo(X,a1);c.lineTo(X,y0+(up?mn:mx)*k);c.lineTo(X,y0+(up?mx:mn)*k);c.lineTo(X,a2)}
+   const X=(gx+p+.5)/R,a1=y0+d[s]*k,a2=y0+d[e-1]*k,up=d[s]<d[e-1];p===0?c.moveTo(X,a1):c.lineTo(X,a1);c.lineTo(X,y0+(up?mn:mx)*k);c.lineTo(X,y0+(up?mx:mn)*k);c.lineTo(X,a2)}
   c.stroke();c.restore()});
  c.fillStyle=C('--mark');c.strokeStyle=C('--mark');c.lineWidth=Math.max(1,f/12);
  for(const e of events())if(e.t>=t0&&e.t<=t0+sec){const px=Math.round(x(e.t))+.5;c.globalAlpha=.6;c.beginPath();c.moveTo(px,0);c.lineTo(px,H);c.stroke();c.globalAlpha=1;c.font=`600 ${f}px "IBM Plex Sans",sans-serif`;c.textBaseline='middle';const tw=c.measureText(e.text).width;c.fillStyle='rgba(255,255,255,.9)';c.fillRect(px+2,f*1.6,tw+8,f*1.4);c.fillStyle=C('--mark');c.fillText(e.text,px+6,f*2.3)}
