@@ -568,12 +568,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    <div class="card">
     <div class="start">
      <div class="s-main">
-      <h2>Abra um exame do Neuromap, do BW, do iCelera, do Natus ou um EDF</h2>
+      <h2>Abra um exame do Neuromap, do BW, do iCelera, do Natus, da EMSA ou um EDF</h2>
       <ul class="topics fmt">
        <li><b>Neuromap</b>Arraste a pasta do exame ou selecione juntos os arquivos .EX0, .evt, .fas e .xml.</li>
        <li><b>BW / Neurovirtual</b>Selecione o arquivo .eeg (junto da pasta _ScoringData, se houver, para trazer os eventos).</li>
        <li><b>iCelera</b>Arraste a pasta do exame ou selecione juntos os arquivos .DAT e .mdb.</li>
        <li><b>Natus NeuroWorks / XLTEK</b>Arraste a pasta do exame ou selecione juntos todos os seus arquivos (.erd, .etc, .stc, .snc, .ent, .eeg).</li>
+       <li><b>EMSA</b>Arraste a pasta do exame ou selecione juntos os arquivos .PLG, .HOR e .LBK.</li>
        <li><b>EDF</b>Arraste ou selecione um único arquivo .edf.</li>
       </ul>
       <div class="row"><button class="pri open" id="open2">Escolher arquivos</button><button id="demo">Ver traçado de exemplo</button></div>
@@ -991,6 +992,53 @@ function parseNatus(x){
  return {name:[h.first,h.middle,h.last].filter(Boolean).join(' '),start:new Date(msAt(t0s)),dur:N/fs,signals:sig,ann:ann.sort((a,b)=>a.t-b.t),src:'Natus',clock,warn:warn.join('; '),hsex,hbirth}
 }
 
+/* ===== EMSA (.PLG + .HOR + .LBK) =====
+   Formato decifrado a partir de um exame real (ver docs/EMSA-FORMAT.md).
+   .PLG: cabeçalho de 1024 bytes ("PBJ", nº de canais no byte 3, frequência no byte 9) + 512 bytes por canal, depois int16 LE multiplexado (amostra 1 de todos os canais, amostra 2...).
+   Escala 0,1 µV por unidade (mesma do BioSig): conferida contra a impressão do próprio software (ajuste de 0,097 µV, r > 0,99 em 18 canais e 10 páginas), sem inverter o sinal.
+   O canal FOTO é de estado: código do modo de gravação (olhos, foto, hiperpneia) e -32764 durante cada flash.
+   .HOR: "segundo|hhmmss" no início de cada trecho gravado (as pausas ficam entre eles). .LBK: marcações de 69 bytes com hora de início, fim e texto. */
+const EM_UV=0.1,EM_FLASH=-32764,EM_MODE={0:'Repouso',9:'Sonolência',4:'Foto estímulo',2:'Hiperpneia',3:'Pós-hiperpneia',1:'Olhos abertos',8:'Olhos fechados'};
+function isEMSA(u8){return u8.length>=1024&&u8[0]===0x50&&u8[1]===0x42&&u8[2]===0x4a&&u8[3]>0}
+function emHOR(t){const o=[];for(const m of String(t||'').matchAll(/(\d+)\|(\d\d)(\d\d)(\d\d)/g))o.push({s:+m[1],sec:+m[2]*3600+ +m[3]*60+ +m[4]});return o.sort((a,b)=>a.s-b.s)}
+function emLBK(buf){const u8=new Uint8Array(buf),o=[],hms=p=>{if(u8[p]!==8)return null;const m=/^(\d\d):(\d\d):(\d\d)$/.exec(td.decode(u8.subarray(p+1,p+9)));return m?+m[1]*3600+ +m[2]*60+ +m[3]:null};
+ for(let p=0;p+69<=u8.length;p+=69){const a=hms(p),b=hms(p+9);if(a==null)continue;const n=Math.min(u8[p+18],50),text=td.decode(u8.subarray(p+19,p+19+n)).replace(/\s+/g,' ').trim();if(text)o.push({sec:a,end:b==null?a:b,text})}
+ return o}
+function parseEMSA(buf,x={}){
+ const u8=new Uint8Array(buf),dv=new DataView(buf),L=u8.length;
+ if(!isEMSA(u8))throw new Error('Arquivo .PLG não parece ser da EMSA');
+ const ns=u8[3],fs=dv.getUint16(9,true),h0=1024+ns*512,warn=[];
+ if(L<h0)throw new Error('.PLG incompleto (cabeçalho dos canais cortado)');
+ if(!(fs>=50&&fs<=10000))throw new Error(`frequência de amostragem inválida (${fs} Hz)`);
+ const ps=(o,max=60)=>td.decode(u8.subarray(o+1,o+1+Math.min(u8[o],max))).replace(/\0.*$/,'').trim();
+ const ch=[];for(let k=0;k<ns;k++){const o=1024+k*512;ch.push({type:String.fromCharCode(u8[o+1]),label:ps(o+10,16)||('Ch'+(k+1))})}
+ const N=Math.floor((L-h0)/(2*ns));if(N<1)throw new Error('o exame não tem amostras');
+ if((L-h0)%(2*ns))warn.push(`${(L-h0)%(2*ns)} bytes sobrando no fim do .PLG`);
+ const st=ch.findIndex(c=>c.type==='F'||/^foto$/i.test(c.label)),sig=[];
+ for(let k=0;k<ns;k++){if(k===st)continue;const d=new Float32Array(N);for(let i=0,p=h0+2*k;i<N;i++,p+=2*ns)d[i]=dv.getInt16(p,true)*EM_UV;sig.push({label:ch[k].label,unit:'µV',fs,data:d})}
+ const ann=[];
+ if(st>=0){const f=new Float32Array(N);let mode=null;
+  for(let i=0,p=h0+2*st;i<N;i++,p+=2*ns){const v=dv.getInt16(p,true);if(v===EM_FLASH){f[i]=100;continue}
+   if(v!==mode&&v>=0){mode=v;ann.push({t:i/fs,text:EM_MODE[v]||('Modo '+v)})}}
+  sig.push({label:'Foto',unit:'',fs,data:f})}
+ const sx=String.fromCharCode(u8[203]).toUpperCase(),hsex=sx==='F'?'Feminino':sx==='M'?'Masculino':'';
+ const b=ps(169,8),hbirth=/^\d{8}$/.test(b)?`${b.slice(6)}/${b.slice(4,6)}/${b.slice(0,4)}`:'';
+ const dt=/^(\d{4})(\d\d)(\d\d)$/.exec(ps(205,8)),tm=/^(\d\d):(\d\d):(\d\d)$/.exec(ps(214,8));
+ const day=dt?new Date(+dt[1],+dt[2]-1,+dt[3]).getTime():new Date(2000,0,1).getTime();
+ /* trechos (.HOR): segundo do arquivo -> horário; horário passa da meia-noite se voltar */
+ let hor=emHOR(x.hor).filter(h=>h.s<N/fs);
+ if(!hor.length||hor[0].s!==0){if(x.hor!=null)warn.push('.HOR sem o início do exame');hor=[{s:0,sec:tm?+tm[1]*3600+ +tm[2]*60+ +tm[3]:0},...hor.filter(h=>h.s>0)]}
+ let add=0,prev=null;const bt=hor.map(h=>{let v=h.sec+add;if(prev!=null&&v<prev-60){add+=86400;v+=86400}prev=v;return [h.s,day+v*1000]});
+ for(let k=1;k<bt.length;k++){const gap=(bt[k][1]-bt[k-1][1])/1000-(bt[k][0]-bt[k-1][0]);if(gap>1.5)ann.push({t:bt[k][0],text:`Pausa ${Math.round(gap)} s`})}
+ const clock=t=>{let lo=0,hi=bt.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(bt[m][0]<=t)lo=m;else hi=m-1}return new Date(bt[lo][1]+(t-bt[lo][0])*1000)};
+ /* marcações (.LBK): horário -> segundo do arquivo, dentro do trecho que contém o horário */
+ const tOf=ms=>{let best=null;for(let k=0;k<bt.length;k++){if(bt[k][1]<=ms){const t=bt[k][0]+(ms-bt[k][1])/1000,end=k+1<bt.length?bt[k+1][0]:N/fs;best=Math.min(t,end)}}return best};
+ if(x.lbk){let lb=[];try{lb=emLBK(x.lbk)}catch(e){warn.push('não consegui ler as marcações (.LBK)')}
+  for(const e of lb){let ms=day+e.sec*1000;if(ms<bt[0][1]-12*36e5)ms+=864e5;const t=tOf(ms);if(t!=null&&t>=0&&t<=N/fs)ann.push({t,text:e.text})}}
+ return {name:ps(11,60),start:new Date(bt[0][1]),dur:N/fs,signals:sig,ann:ann.sort((a,b)=>a.t-b.t),src:'EMSA',clock,warn:warn.join('; '),hsex,hbirth,
+  note:x.hor==null?'Abra a pasta inteira do exame EMSA (.PLG, .HOR e .LBK): sem o .HOR os horários e as pausas ficam errados':''}
+}
+
 function nmPair(l){const [a,b]=l.trim().split('-').map(x=>(x||'').trim().toUpperCase()),R=/^(RF|ABS|REF)$/;
  if(R.test(b))return [canon(a)];if(R.test(a))return [canon(b)];if(/^(CAR|MED|AVG|LAR)$/.test(b))return [canon(a),'AVG'];return [canon(a),canon(b)]}
 function parseMontDAT(buf){const u8=new Uint8Array(buf),dv=new DataView(buf),out=[];let p=4;
@@ -1039,7 +1087,7 @@ function qeeg(rec,opt={}){
  for(let k=1;k<K;k++){const f=k*df;if(f<6||f>13)continue;let s=0;for(const i of post)s+=A[i][k];if(s>pv){pv=s;pk=f}}
  return {n,rej,mode,abs,rel,chs,peak:pk,ref:ears?'A1+A2':'sem A1/A2'}
 }
-if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,parseICelera,isICelera,readMDB,parseNatus,isNatus,nxERD,nxENT,nxSTC,nxSNC,nxETC,isBW,parseBW,readEvt,readFas,buildMontage,derive,applyFilters,canon};return}
+if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,parseICelera,isICelera,readMDB,parseNatus,isNatus,parseEMSA,isEMSA,emHOR,emLBK,nxERD,nxENT,nxSTC,nxSNC,nxETC,isBW,parseBW,readEvt,readFas,buildMontage,derive,applyFilters,canon};return}
 /* ===== DEMO sintético ===== */
 function demo(){
  const fs=256,T=120,N=fs*T,names='FP1 FP2 F7 F3 FZ F4 F8 T3 C3 CZ C4 T4 T5 P3 PZ P4 T6 O1 O2 A1 A2'.split(' ');
@@ -1148,11 +1196,12 @@ async function openFiles(list,pick){const fs=[...list];if(!fs.length)return;
  const nxStem=f=>f.name.replace(/\.[^.]+$/,'').replace(/_\d+$/,'').toLowerCase(),nxm=[...new Map(fs.filter(f=>/\.erd$/i.test(f.name)).map(f=>[nxStem(f),f])).values()];
  const base=f=>f.name.replace(/\.[^.]+$/,'').toLowerCase(),exs=nxm.length?[]:fs.filter(f=>/\.(ex\d|eeg)$/i.test(f.name)&&f.size>1000),ices=[];
  if(!exs.length&&!nxm.length)for(const f of fs.filter(f=>/\.dat$/i.test(f.name)&&f.size>IC_CH0+IC_CW))if(isICelera(new Uint8Array(await f.slice(0,IC_CH0+IC_CW).arrayBuffer())))ices.push(f);
- const cand=exs.length?exs:nxm.length?nxm:ices;
+ const ems=[];if(!exs.length&&!nxm.length&&!ices.length)for(const f of fs.filter(f=>/\.plg$/i.test(f.name)&&f.size>=1024))if(isEMSA(new Uint8Array(await f.slice(0,1024).arrayBuffer())))ems.push(f);
+ const cand=exs.length?exs:nxm.length?nxm:ices.length?ices:ems;
  if(!pick&&cand.length>1){const box=$('empty');box.hidden=false;box.querySelector('.card').innerHTML='<h2>Escolha o exame</h2><p>Esta pasta tem '+cand.length+' exames.</p><div id="exlist" class="row" style="flex-direction:column;align-items:stretch"></div>';
-  cand.sort((a,b)=>a.name.localeCompare(b.name)).forEach((f,i)=>{const b=document.createElement('button');b.textContent=(isAnon()?'Exame '+(i+1):f.name.replace(/(_\d+)?\.(ex\d|eeg|dat|erd)$/i,''))+'  ·  '+(f.size/1e6).toFixed(1)+' MB';b.style.textAlign='left';b.onclick=()=>openFiles(fs,f);$('exlist').append(b)});$('meta').textContent='Pasta com vários exames';return}
- const ex=exs.length?pick||exs[0]:null,ice=!ex&&ices.length?pick||ices[0]:null,nx=!ex&&!ice&&nxm.length?pick||nxm[0]:null;
- if(!ex&&!ice&&!nx&&!fs.some(f=>/\.(edf|bdf|rec)$/i.test(f.name))){$('meta').textContent='Não achei .EX0, .EEG (BW), .DAT do iCelera, .ERD do Natus nem .EDF. Recebi: '+fs.slice(0,8).map(f=>f.name).join(', ')+(fs.length>8?'…':'');return}
+  cand.sort((a,b)=>a.name.localeCompare(b.name)).forEach((f,i)=>{const b=document.createElement('button');b.textContent=(isAnon()?'Exame '+(i+1):f.name.replace(/(_\d+)?\.(ex\d|eeg|dat|erd|plg)$/i,''))+'  ·  '+(f.size/1e6).toFixed(1)+' MB';b.style.textAlign='left';b.onclick=()=>openFiles(fs,f);$('exlist').append(b)});$('meta').textContent='Pasta com vários exames';return}
+ const ex=exs.length?pick||exs[0]:null,ice=!ex&&ices.length?pick||ices[0]:null,nx=!ex&&!ice&&nxm.length?pick||nxm[0]:null,em=!ex&&!ice&&!nx&&ems.length?pick||ems[0]:null;
+ if(!ex&&!ice&&!nx&&!em&&!fs.some(f=>/\.(edf|bdf|rec)$/i.test(f.name))){$('meta').textContent='Não achei .EX0, .EEG (BW), .DAT do iCelera, .ERD do Natus, .PLG da EMSA nem .EDF. Recebi: '+fs.slice(0,8).map(f=>f.name).join(', ')+(fs.length>8?'…':'');return}
  try{let r,nm,xml='';
   if(ex&&/\.eeg$/i.test(ex.name)){const ab=await ex.arrayBuffer();if(!isBW(ab))throw new Error(isNatus(new Uint8Array(ab),0x90)?'Este .eeg é de um exame Natus: abra a pasta inteira do exame (o sinal fica nos arquivos .erd)':'Este .EEG não é do BW/Neurovirtual (formato ainda não suportado)');const b=base(ex),ev=fs.find(f=>/\.evxml$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.evxml$/i.test(f.name));
    const mo=fs.find(f=>/\.montages$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.montages$/i.test(f.name));r=parseBW(ab,{evxml:ev?await ev.text():'',mont:mo?await mo.arrayBuffer():null});nm=ex.name;if(!ev&&!window.eegNative)setTimeout(()=>flash('Aberto sem eventos. Para trazê-los, use Abrir pasta (a pasta do exame). No app instalado isso é automático.'),600)}
@@ -1169,6 +1218,8 @@ async function openFiles(list,pick){const fs=[...list];if(!fs.length)return;
    const stc=one(/\.stc$/i),snc=one(/\.snc$/i),ent=one(/\.ent$/i);
    r=parseNatus({erd,etc,stc:await buf(stc),snc:await buf(snc),ent:await buf(ent),eeg:await buf(one(/\.eeg$/i))});nm=nx.name.replace(/_\d+\.erd$/i,'.erd');
    if(!stc||!snc||!ent){const n='Para trazer horários e anotações, abra a pasta inteira do exame Natus (faltou '+[[stc,'.stc'],[snc,'.snc'],[ent,'.ent']].filter(a=>!a[0]).map(a=>a[1]).join(', ')+')';setTimeout(()=>flash(n,6000),400)}}
+  else if(em){const b=base(em),side=re=>fs.find(f=>base(f)===b&&re.test(f.name))||(ems.length===1&&fs.filter(f=>re.test(f.name)).length===1?fs.find(f=>re.test(f.name)):null),h=side(/\.hor$/i),l=side(/\.lbk$/i);
+   r=parseEMSA(await em.arrayBuffer(),{hor:h?await h.text():null,lbk:l?await l.arrayBuffer():null});nm=em.name;if(r.note){const n=r.note;setTimeout(()=>flash(n,6000),400)}}
   else{const f=fs.find(f=>/\.(edf|bdf|rec)$/i.test(f.name))||fs[0];r=parseEDF(await f.arrayBuffer());nm=f.name}
   if(!r.signals.length)throw new Error('Sem canais de sinal');
   const tag=t=>{const m=new RegExp(`<${t}>([^<]*)</${t}>`).exec(xml);return m?m[1].trim():''};r.sex=tag('Sexo')||r.hsex||'';r.birth=tag('DataNasc')||r.hbirth||'';r.age=tag('Idade');if(!r.age&&r.birth){const [d,m,y]=r.birth.split('/').map(Number),st=r.start;let a=st.getFullYear()-y;if(st.getMonth()+1<m||(st.getMonth()+1===m&&st.getDate()<d))a--;r.age=String(a)}
