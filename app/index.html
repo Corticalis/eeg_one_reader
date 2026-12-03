@@ -1018,13 +1018,19 @@ function qeeg(rec,opt={}){
   rec.ann.filter(a=>/foto|FEI|FOT|ELI/i.test(a.text)).forEach(a=>ex.push([a.t-2,a.t+30]));
   for(let t=5;t*fs+L<=N&&starts.length<150;t+=2)if(!ex.some(([a,b])=>t+2>a&&t<b))starts.push(t)}
  const A=chs.map(()=>new Float64Array(K));let n=0,rej=0;const x=new Float64Array(L),h=(L-1)/2,sxx=L*(L*L-1)/12;
+ /* The artifact gate (300 µV peak to peak) looks at the 0.5-32 Hz content only: iCelera and other raw
+    recordings carry mains noise of 1-2 mV that the device filters on screen but that is still in the file. */
+ const RE=new Float64Array(K),IM=new Float64Array(K);
  for(const t of starts){const i0=Math.floor(t*fs);const segs=[];let bad=false;
   for(const c of chs){const d=rec.signals[by[c]].data;let sy=0,sxy=0;const y=new Float64Array(L);
    for(let i=0;i<L;i++){const v=d[i0+i]-(ears?(A1[i0+i]+A2[i0+i])/2:0);y[i]=v;sy+=v;sxy+=(i-h)*v}
-   const m=sy/L,b=sxy/sxx;let lo=1e9,hi=-1e9;for(let i=0;i<L;i++){y[i]-=m+b*(i-h);if(y[i]<lo)lo=y[i];if(y[i]>hi)hi=y[i]}
-   if(mode==='auto'&&hi-lo>300){bad=true;break}segs.push(y)}
+   const m=sy/L,b=sxy/sxx;for(let i=0;i<L;i++)y[i]-=m+b*(i-h);
+   const amp=new Float64Array(K);for(let k=1;k<K;k++){let re=0,im=0;const cc=cs[k],ss=sn[k];for(let i=0;i<L;i++){re+=y[i]*cc[i];im-=y[i]*ss[i]}RE[k]=re;IM[k]=im;amp[k]=2/L*Math.hypot(re,im)}
+   if(mode==='auto'){let lo=1e9,hi=-1e9;for(let i=0;i<L;i++){let v=0;for(let k=1;k<K;k++)v+=RE[k]*cs[k][i]-IM[k]*sn[k][i];v*=2/L;if(v<lo)lo=v;if(v>hi)hi=v}
+    if(hi-lo>300){bad=true;break}}
+   segs.push(amp)}
   if(bad){rej++;continue}
-  segs.forEach((y,ci)=>{for(let k=1;k<K;k++){let re=0,im=0;const c=cs[k],s=sn[k];for(let i=0;i<L;i++){re+=y[i]*c[i];im-=y[i]*s[i]}A[ci][k]+=2/L*Math.hypot(re,im)}});n++}
+  segs.forEach((amp,ci)=>{for(let k=1;k<K;k++)A[ci][k]+=amp[k]});n++}
  if(!n)return {n:0,rej,mode};
  const df=fs/L,abs={},rel={};BANDS.forEach(([b])=>{abs[b]={};rel[b]={}});
  chs.forEach((c,ci)=>{let tot=0;const v=BANDS.map(([b,lo,hi])=>{let s=0;for(let k=1;k<K;k++){const f=k*df;if(f>=lo-1e-9&&f<=hi+1e-9)s+=A[ci][k]/n}return s});
