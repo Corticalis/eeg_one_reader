@@ -112,3 +112,15 @@ test('files without a photic channel get no photic events', () => {
   assert.ok(!r.signals.some((g) => g.label === 'Foto'));
   assert.ok(!r.ann.some((a) => /^Foto/.test(a.text)));
 });
+
+test('reads BW events (.evXML) and states (.stXML), including Latin-1 text', () => {
+  const C = loadCore();
+  const ev = (l, s, n) => `<CBWEvent><Label>${l}</Label>\n<SecSel>${s}</SecSel>\n<Sample>${n}</Sample></CBWEvent>`;
+  const evxml = '<?xml version="1.0" encoding="utf-8"?>' + ev('H 5', 0, 128) + ev('Final da Hiperventilação', 1, 0);
+  const stxml = '<CStatus><Label>Olhos Fechados</Label><SecSel>0</SecSel><Sample>0</Sample></CStatus>';
+  const latin1 = Uint8Array.from([...evxml].map((c) => c.charCodeAt(0))).buffer; // as BW writes it
+  const r = C.parseBW(makeBW({ seconds: 3 }), { evxml: C.xmlText(latin1), stxml });
+  const got = r.ann.map((a) => [a.t, a.text]);
+  assert.deepStrictEqual(got, [[1, 'Olhos Fechados'], [1.5, 'H 5'], [2, 'Final da Hiperventilação']]);
+  assert.strictEqual(C.xmlText(new TextEncoder().encode('Hiperventilação').buffer), 'Hiperventilação');
+});

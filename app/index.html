@@ -571,7 +571,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       <h2>Abra um exame do Neuromap, do BW, do iCelera, do Natus ou um EDF</h2>
       <ul class="topics fmt">
        <li><b>Neuromap</b>Arraste a pasta do exame ou selecione juntos os arquivos .EX0, .evt, .fas e .xml.</li>
-       <li><b>BW / Neurovirtual</b>Selecione o arquivo .eeg (junto da pasta _ScoringData, se houver, para trazer os eventos).</li>
+       <li><b>BW / Neurovirtual</b>Selecione o arquivo .eeg junto com o .evXML e o .stXML do mesmo exame (ou abra a pasta que os contém) para trazer HV, olhos abertos/fechados e demais eventos.</li>
        <li><b>iCelera</b>Arraste a pasta do exame ou selecione juntos os arquivos .DAT e .mdb.</li>
        <li><b>Natus NeuroWorks / XLTEK</b>Arraste a pasta do exame ou selecione juntos todos os seus arquivos (.erd, .etc, .stc, .snc, .ent, .eeg).</li>
        <li><b>EDF</b>Arraste ou selecione um único arquivo .edf.</li>
@@ -795,12 +795,15 @@ function parseBW(buf,x={}){
    for(const i of fim)ann.push({t:i/fs,text:'Foto fim'})}}
  for(let k=1;k<nb;k++){const gap=(ts[k]-ts[k-1])*86400-1;if(gap>2.5){ann.push({t:k,text:`Pausa ${Math.round(gap)} s`});extra+=gap;pz.push([k,extra])}}
  const t0=oleDate(ts[0]).getTime(),clock=t=>{let e=0;for(const [k,v] of pz){if(k<=t)e=v;else break}return new Date(t0+(t+e)*1000)};
- if(x.evxml){const re=/<Label>([^<]*)<\/Label>\s*<SecSel>(\d+)<\/SecSel>\s*<Sample>(\d+)<\/Sample>/g;let m;while((m=re.exec(x.evxml))){const t=+m[2]+(+m[3])/fs+1;if(t<N/fs)ann.push({t,text:m[1].trim()||'Evento'})}}
+ /* .evXML (eventos: fotoestímulo, HV, início/fim) e .stXML (estados: olhos abertos/fechados) usam o mesmo formato: Label, SecSel e Sample */
+ for(const xml of [x.evxml,x.stxml])if(xml){const re=/<Label>([^<]*)<\/Label>\s*<SecSel>(\d+)<\/SecSel>\s*<Sample>(\d+)<\/Sample>/g;let m;while((m=re.exec(xml))){const t=+m[2]+(+m[3])/fs+1;if(t<N/fs)ann.push({t,text:m[1].trim()||'Evento'})}}
  const txt=(o,n)=>td.decode(u8.subarray(o,o+n)).split('\0')[0].trim();
  const name=[txt(6,31),txt(37,46)].filter(Boolean).join(' ');
  const bm=/(\d{2})-(\d{2})-(\d{4})/.exec(txt(83,25)),sx=String.fromCharCode(u8[108]);
  return {name,start:new Date(t0),dur:N/fs,signals:sig,ann:ann.sort((a,b)=>a.t-b.t),src:'BW',clock,warn:warn.join('; '),hsex:sx==='F'?'Feminino':sx==='M'?'Masculino':'',hbirth:bm?`${bm[1]}/${bm[2]}/${bm[3]}`:''}
 }
+/* o BW declara utf-8 no XML mas grava em Latin-1 ("Hiperventilação" vira \xe7\xe3): se não for UTF-8 válido, lê como Latin-1 */
+function xmlText(buf){try{return new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(e){return new TextDecoder('latin1').decode(buf)}}
 function oleDate(d){const u=new Date(Date.UTC(1899,11,30)+Math.round(d*864e5));return new Date(u.getUTCFullYear(),u.getUTCMonth(),u.getUTCDate(),u.getUTCHours(),u.getUTCMinutes(),u.getUTCSeconds())}
 function parseEX0(buf,x={}){
  const u8=new Uint8Array(buf),dv=new DataView(buf),L=u8.length;
@@ -1071,7 +1074,7 @@ function qeeg(rec,opt={}){
  for(let k=1;k<K;k++){const f=k*df;if(f<6||f>13)continue;let s=0;for(const i of post)s+=A[i][k];if(s>pv){pv=s;pk=f}}
  return {n,rej,mode,abs,rel,chs,peak:pk,ref:ears?'A1+A2':'sem A1/A2'}
 }
-if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,parseICelera,isICelera,readMDB,parseNatus,isNatus,nxERD,nxENT,nxSTC,nxSNC,nxETC,isBW,parseBW,fotoTrains,fotoHz,readEvt,readFas,buildMontage,derive,applyFilters,canon};return}
+if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,parseICelera,isICelera,readMDB,parseNatus,isNatus,nxERD,nxENT,nxSTC,nxSNC,nxETC,isBW,parseBW,fotoTrains,fotoHz,xmlText,readEvt,readFas,buildMontage,derive,applyFilters,canon};return}
 /* ===== DEMO sintético ===== */
 function demo(){
  const fs=256,T=120,N=fs*T,names='FP1 FP2 F7 F3 FZ F4 F8 T3 C3 CZ C4 T4 T5 P3 PZ P4 T6 O1 O2 A1 A2'.split(' ');
@@ -1186,8 +1189,8 @@ async function openFiles(list,pick){const fs=[...list];if(!fs.length)return;
  const ex=exs.length?pick||exs[0]:null,ice=!ex&&ices.length?pick||ices[0]:null,nx=!ex&&!ice&&nxm.length?pick||nxm[0]:null;
  if(!ex&&!ice&&!nx&&!fs.some(f=>/\.(edf|bdf|rec)$/i.test(f.name))){$('meta').textContent='Não achei .EX0, .EEG (BW), .DAT do iCelera, .ERD do Natus nem .EDF. Recebi: '+fs.slice(0,8).map(f=>f.name).join(', ')+(fs.length>8?'…':'');return}
  try{let r,nm,xml='';
-  if(ex&&/\.eeg$/i.test(ex.name)){const ab=await ex.arrayBuffer();if(!isBW(ab))throw new Error(isNatus(new Uint8Array(ab),0x90)?'Este .eeg é de um exame Natus: abra a pasta inteira do exame (o sinal fica nos arquivos .erd)':'Este .EEG não é do BW/Neurovirtual (formato ainda não suportado)');const b=base(ex),ev=fs.find(f=>/\.evxml$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.evxml$/i.test(f.name));
-   const mo=fs.find(f=>/\.montages$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.montages$/i.test(f.name));r=parseBW(ab,{evxml:ev?await ev.text():'',mont:mo?await mo.arrayBuffer():null});nm=ex.name;if(!ev&&!window.eegNative)setTimeout(()=>flash('Aberto sem eventos. Para trazê-los, use Abrir pasta (a pasta do exame). No app instalado isso é automático.'),600)}
+  if(ex&&/\.eeg$/i.test(ex.name)){const ab=await ex.arrayBuffer();if(!isBW(ab))throw new Error(isNatus(new Uint8Array(ab),0x90)?'Este .eeg é de um exame Natus: abra a pasta inteira do exame (o sinal fica nos arquivos .erd)':'Este .EEG não é do BW/Neurovirtual (formato ainda não suportado)');const b=base(ex),ev=fs.find(f=>/\.evxml$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.evxml$/i.test(f.name)),stx=fs.find(f=>/\.stxml$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.stxml$/i.test(f.name));
+   const mo=fs.find(f=>/\.montages$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.montages$/i.test(f.name));r=parseBW(ab,{evxml:ev?xmlText(await ev.arrayBuffer()):'',stxml:stx?xmlText(await stx.arrayBuffer()):'',mont:mo?await mo.arrayBuffer():null});nm=ex.name;if(!ev&&!window.eegNative)setTimeout(()=>flash('Aberto sem eventos. Para trazê-los, use Abrir pasta (a pasta do exame). No app instalado isso é automático.'),600)}
   else if(ex){const b=base(ex),pick=re=>fs.find(f=>base(f)===b&&re.test(f.name))||fs.find(f=>re.test(f.name));
    const e=pick(/\.evt$/i),fa=pick(/\.fas$/i),xm=pick(/\.xml$/i);xml=xm?await xm.text():'';
    r=parseEX0(await ex.arrayBuffer(),{evt:e&&await e.arrayBuffer(),fas:fa&&await fa.arrayBuffer(),xml});nm=ex.name;
