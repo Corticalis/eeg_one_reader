@@ -571,7 +571,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       <h2>Abra um exame do Neuromap, do BW, do iCelera, do Natus ou um EDF</h2>
       <ul class="topics fmt">
        <li><b>Neuromap</b>Arraste a pasta do exame ou selecione juntos os arquivos .EX0, .evt, .fas e .xml.</li>
-       <li><b>BW / Neurovirtual</b>Selecione o arquivo .eeg junto com o .evXML e o .stXML do mesmo exame (ou abra a pasta que os contém) para trazer HV, olhos abertos/fechados e demais eventos.</li>
+       <li><b>BW / Neurovirtual</b>Selecione o arquivo .eeg. Os eventos (HV, olhos abertos/fechados) ficam no computador do BW, em C:\BWAnalysis\Data\(paciente): selecione também o .evXML e o .stXML de lá.</li>
        <li><b>iCelera</b>Arraste a pasta do exame ou selecione juntos os arquivos .DAT e .mdb.</li>
        <li><b>Natus NeuroWorks / XLTEK</b>Arraste a pasta do exame ou selecione juntos todos os seus arquivos (.erd, .etc, .stc, .snc, .ent, .eeg).</li>
        <li><b>EDF</b>Arraste ou selecione um único arquivo .edf.</li>
@@ -1190,7 +1190,7 @@ async function openFiles(list,pick){const fs=[...list];if(!fs.length)return;
  if(!ex&&!ice&&!nx&&!fs.some(f=>/\.(edf|bdf|rec)$/i.test(f.name))){$('meta').textContent='Não achei .EX0, .EEG (BW), .DAT do iCelera, .ERD do Natus nem .EDF. Recebi: '+fs.slice(0,8).map(f=>f.name).join(', ')+(fs.length>8?'…':'');return}
  try{let r,nm,xml='';
   if(ex&&/\.eeg$/i.test(ex.name)){const ab=await ex.arrayBuffer();if(!isBW(ab))throw new Error(isNatus(new Uint8Array(ab),0x90)?'Este .eeg é de um exame Natus: abra a pasta inteira do exame (o sinal fica nos arquivos .erd)':'Este .EEG não é do BW/Neurovirtual (formato ainda não suportado)');const b=base(ex),ev=fs.find(f=>/\.evxml$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.evxml$/i.test(f.name)),stx=fs.find(f=>/\.stxml$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.stxml$/i.test(f.name));
-   const mo=fs.find(f=>/\.montages$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.montages$/i.test(f.name));r=parseBW(ab,{evxml:ev?xmlText(await ev.arrayBuffer()):'',stxml:stx?xmlText(await stx.arrayBuffer()):'',mont:mo?await mo.arrayBuffer():null});nm=ex.name;if(!ev&&!window.eegNative)setTimeout(()=>flash('Aberto sem eventos. Para trazê-los, use Abrir pasta (a pasta do exame). No app instalado isso é automático.'),600)}
+   const mo=fs.find(f=>/\.montages$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.montages$/i.test(f.name));r=parseBW(ab,{evxml:ev?xmlText(await ev.arrayBuffer()):'',stxml:stx?xmlText(await stx.arrayBuffer()):'',mont:mo?await mo.arrayBuffer():null});nm=ex.name;if(!ev&&!window.eegNative)setTimeout(()=>flash('Aberto sem eventos (HV, olhos). Eles ficam no computador do BW, em C:\\BWAnalysis\\Data\\(paciente): abra o .eeg junto com o .evXML e o .stXML de lá.'),600)}
   else if(ex){const b=base(ex),pick=re=>fs.find(f=>base(f)===b&&re.test(f.name))||fs.find(f=>re.test(f.name));
    const e=pick(/\.evt$/i),fa=pick(/\.fas$/i),xm=pick(/\.xml$/i);xml=xm?await xm.text():'';
    r=parseEX0(await ex.arrayBuffer(),{evt:e&&await e.arrayBuffer(),fas:fa&&await fa.arrayBuffer(),xml});nm=ex.name;
