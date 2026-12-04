@@ -749,6 +749,9 @@ function applyFilters(x,fs,lff,hff,notch){
 const NT_CH='Fp1 Fp2 F3 F4 F7 F8 C3 C4 T3 T4 P3 P4 T5 T6 O1 O2 Fz Cz Pz Oz A1 A2 CA1 CA2 CA3 DC'.split(' ');
 /* ===== BW / Neurovirtual (.eeg) — formato decifrado a partir de exames reais e validado contra o EDF exportado pelo BW ===== */
 const BW_CH=[['Fp1',0],['Fp2',1],['F3',2],['F4',3],['C3',4],['C4',5],['P3',6],['P4',7],['O1',8],['O2',9],['F7',12],['F8',13],['T3',14],['T4',15],['T5',16],['T6',17],['Fz',22],['Cz',23],['Pz',24],['A1',20],['A2',21],['X1',26],['X2',27],['X3',28],['X4',29],['X5',30],['X6',31],['X7',32],['X8',33]];
+/* Layout de 32 palavras por amostra (BW de 20 canais): conferido contra o EDF exportado pelo próprio BW (dupla banana, r 0,97-0,99 nos 18 canais).
+   Palavra 20 = fotoestímulo; 19, 23, 24, 30 e 31 têm sinal mas não aparecem no EDF, então ficam de fora; as demais vêm zeradas. */
+const BW_CH32=[['F7',0],['T3',1],['T5',2],['Fp1',3],['F3',4],['C3',5],['P3',6],['O1',7],['F8',8],['T4',9],['T6',10],['Fp2',11],['F4',12],['C4',13],['P4',14],['O2',15],['Fz',16],['Cz',17],['Pz',18]];
 function isBW(buf){if(buf.byteLength<400)return false;const dv=new DataView(buf),hs=dv.getUint16(0,true);if(hs<64||hs>4096)return false;const fs=dv.getUint16(hs-10,true),nw=dv.getUint16(hs-8,true);if(!fs||!nw||fs>5000||nw>512)return false;const bs=16+fs*nw*2;return (buf.byteLength-hs)%bs===0}
 /* Canal de fotoestímulo do BW: valores só de estado (1023 = parado, -800 = estimulador ligado, 100 = amostra do flash, -1024 raro no fim do trem).
    Achado num exame de 32 valores por amostra (palavra 20); a busca é pelo padrão de valores, não pela posição, para servir a outros layouts. */
@@ -770,21 +773,26 @@ function fotoTrains(on,brk,fs){const out=[];let s=0;
 function fotoHz(hz){if(!hz)return '';const r=Math.round(hz);return (Math.abs(hz-r)<.15?r:hz.toFixed(1).replace('.',','))+' Hz'}
 function parseBW(buf,x={}){
  const u8=new Uint8Array(buf),dv=new DataView(buf),hs=dv.getUint16(0,true),fs=dv.getUint16(hs-10,true),nw=dv.getUint16(hs-8,true),BS=16+fs*nw*2,nb=Math.floor((u8.length-hs)/BS);
- const warn=[];if(nw!==57)warn.push(`${nw} valores por amostra (esperado 57)`);{const hn=dv.getUint32(hs-4,true);if(hn>nb)warn.push(`arquivo incompleto: ${nb} de ${hn} segundos — copie de novo do computador do BW`)}
+ const warn=[];if(nw!==57&&nw!==32)warn.push(`${nw} valores por amostra (esperado 57 ou 32)`);{const hn=dv.getUint32(hs-4,true);if(hn>nb)warn.push(`arquivo incompleto: ${nb} de ${hn} segundos — copie de novo do computador do BW`)}
  const keepX={};if(x.mont){const m=new Uint8Array(x.mont),ps=p=>{const n=m[p];if(!n||n>16||p+1+n>m.length)return null;const s=td.decode(m.subarray(p+1,p+1+n));return /^[\x20-\x7e]+$/.test(s)?[s.trim(),p+1+n]:null};
   for(let p=0;p<m.length-6;p++){const a=ps(p);if(!a)continue;const b=ps(a[1]);if(!b||!/^X\d$/.test(b[0]))continue;const c=ps(b[1]);if(!c)continue;
    if(/^REF/.test(c[0]))keepX[b[0]]=a[0];else{keepX[b[0]]=keepX[b[0]]||b[0];if(/^X\d$/.test(c[0]))keepX[c[0]]=keepX[c[0]]||c[0]}}}
  const fc=bwFotoCol(dv,hs,BS,fs,nw,nb);
- const G=1e5/1048576,N=nb*fs,cols=BW_CH.filter(([l,c])=>c<nw&&c!==fc&&(!/^X\d$/.test(l)||keepX[l])).map(([l,c])=>[keepX[l]||l,c]);
+ const G=1e5/1048576,N=nb*fs,cols=(nw===32?BW_CH32:BW_CH).filter(([l,c])=>c<nw&&c!==fc&&(!/^X\d$/.test(l)||keepX[l])).map(([l,c])=>[keepX[l]||l,c]);
  const sig=cols.map(([label,c])=>({c,label,unit:'µV',fs,data:new Float32Array(N)}));
  const ts=[];let i=0;
  for(let k=0;k<nb;k++){const o=hs+k*BS;ts.push(dv.getFloat64(o,true));for(let f=0;f<fs;f++,i++){const p=o+16+f*nw*2;for(const g of sig)g.data[i]=dv.getInt16(p+2*g.c,true)*G}}
  const ann=[],pz=[];let extra=0;
- if(fc>=0){const f=new Float32Array(N),on=[],brk=[];let prev=BW_FOTO.idle,idle=true;
+ if(fc>=0){const f=new Float32Array(N),on=[],brk=[],ini=new Map(),fim=[];let prev=BW_FOTO.idle,idle=true,run=-1;
   for(let k=0,i=0;k<nb;k++){const o=hs+k*BS+16+2*fc;for(let j=0;j<fs;j++,i++){const v=dv.getInt16(o+j*nw*2,true);
-   if(v===BW_FOTO.flash){f[i]=100;if(prev!==BW_FOTO.flash){on.push(i);brk.push(idle);idle=false}}else if(v===BW_FOTO.idle)idle=true;prev=v}}
+   if(v!==BW_FOTO.idle&&prev===BW_FOTO.idle)run=i;
+   if(v===BW_FOTO.flash){f[i]=100;if(prev!==BW_FOTO.flash){if(idle)ini.set(on.length,run);on.push(i);brk.push(idle);idle=false}}
+   else if(v===BW_FOTO.idle){if(prev!==BW_FOTO.idle&&!idle)fim.push(i);idle=true}prev=v}}
   sig.push({label:'Foto',unit:'',fs,data:f});
-  for(const [t0,,n,hz] of fotoTrains(on,brk,fs))ann.push({t:t0,text:'Foto '+(fotoHz(hz)||`(${n} flash${n>1?'es':''})`)})}
+  /* o próprio BW marca "F.F. N Hz" quando o estimulador liga (e "F.F. 0 Hz" quando para); se esses eventos vierem do .evxml, não duplica */
+  if(!/<Label>\s*F\.F\./.test(x.evxml||'')){let n0=0;
+   for(const [,,n,hz] of fotoTrains(on,brk,fs)){const t=(ini.has(n0)?ini.get(n0):on[n0])/fs;n0+=n;ann.push({t,text:'Foto '+(fotoHz(hz)||`(${n} flash${n>1?'es':''})`)})}
+   for(const i of fim)ann.push({t:i/fs,text:'Foto fim'})}}
  for(let k=1;k<nb;k++){const gap=(ts[k]-ts[k-1])*86400-1;if(gap>2.5){ann.push({t:k,text:`Pausa ${Math.round(gap)} s`});extra+=gap;pz.push([k,extra])}}
  const t0=oleDate(ts[0]).getTime(),clock=t=>{let e=0;for(const [k,v] of pz){if(k<=t)e=v;else break}return new Date(t0+(t+e)*1000)};
  if(x.evxml){const re=/<Label>([^<]*)<\/Label>\s*<SecSel>(\d+)<\/SecSel>\s*<Sample>(\d+)<\/Sample>/g;let m;while((m=re.exec(x.evxml))){const t=+m[2]+(+m[3])/fs+1;if(t<N/fs)ann.push({t,text:m[1].trim()||'Evento'})}}

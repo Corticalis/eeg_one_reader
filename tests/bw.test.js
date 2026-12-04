@@ -86,7 +86,24 @@ test('finds the photic channel and marks each flash train with its rate', () => 
   // the state word is not shown as an EEG electrode (word 20 is A1 in the 57-word layout)
   assert.ok(!r.signals.some((g) => g.label === 'A1'));
   const ev = r.ann.filter((a) => /^Foto/.test(a.text)).map((a) => [Math.round(a.t * 10) / 10, a.text]);
-  assert.deepStrictEqual(ev, [[2, 'Foto 2 Hz'], [6, 'Foto 10 Hz'], [8.2, 'Foto 5 Hz']]);
+  assert.deepStrictEqual(ev, [[2, 'Foto 2 Hz'], [5, 'Foto fim'], [6, 'Foto 10 Hz'], [8.2, 'Foto 5 Hz'], [10, 'Foto fim']]);
+});
+
+test('does not duplicate photic events already scored by BW in the .evxml', () => {
+  const C = loadCore();
+  const evxml = '<Event><Label>F.F. 2 Hz</Label><SecSel>1</SecSel><Sample>0</Sample></Event>';
+  const r = C.parseBW(makePhotic(), { evxml });
+  assert.deepStrictEqual(r.ann.filter((a) => /^F/.test(a.text)).map((a) => a.text), ['F.F. 2 Hz']);
+  assert.ok(r.signals.some((g) => g.label === 'Foto'));
+});
+
+test('maps the 32-word layout (checked against the EDF exported by BW)', () => {
+  const C = loadCore();
+  const r = C.parseBW(makeBW({ nw: 32, value: 1000 }));
+  assert.strictEqual(r.warn, '');
+  assert.deepStrictEqual(r.signals.map((g) => g.label),
+    'F7 T3 T5 Fp1 F3 C3 P3 O1 F8 T4 T6 Fp2 F4 C4 P4 O2 Fz Cz Pz'.split(' '));
+  assert.ok(r.signals[0].data[5] > 90, 'word 0 is F7');
 });
 
 test('files without a photic channel get no photic events', () => {
