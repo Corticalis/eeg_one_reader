@@ -568,12 +568,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
    <div class="card">
     <div class="start">
      <div class="s-main">
-      <h2>Abra um exame do Neuromap, do BW, do iCelera, do Natus ou um EDF</h2>
+      <h2>Abra seu exame de EEG</h2>
       <ul class="topics fmt">
        <li><b>Neuromap</b>Arraste a pasta do exame ou selecione juntos os arquivos .EX0, .evt, .fas e .xml.</li>
        <li><b>BW / Neurovirtual</b>Selecione o arquivo .eeg (junto da pasta _ScoringData, se houver, para trazer os eventos).</li>
        <li><b>iCelera</b>Arraste a pasta do exame ou selecione juntos os arquivos .DAT e .mdb.</li>
        <li><b>Natus NeuroWorks / XLTEK</b>Arraste a pasta do exame ou selecione juntos todos os seus arquivos (.erd, .etc, .stc, .snc, .ent, .eeg).</li>
+       <li><b>Meditron</b>Selecione o arquivo .mdt exportado pelo software da Meditron.</li>
        <li><b>EDF</b>Arraste ou selecione um único arquivo .edf.</li>
       </ul>
       <div class="row"><button class="pri open" id="open2">Escolher arquivos</button><button id="demo">Ver traçado de exemplo</button></div>
@@ -991,6 +992,56 @@ function parseNatus(x){
  return {name:[h.first,h.middle,h.last].filter(Boolean).join(' '),start:new Date(msAt(t0s)),dur:N/fs,signals:sig,ann:ann.sort((a,b)=>a.t-b.t),src:'Natus',clock,warn:warn.join('; '),hsex,hbirth}
 }
 
+/* ===== Meditron (.mdt, export "MEDITRONEXPORTFILEV100") =====
+ Contêiner: "MEDITRONEXPORTFILEV100" + nº de arquivos (uint64 no byte 320) + diretório de 264 bytes por arquivo (nome 256 + tamanho uint64);
+ os dados dos arquivos vêm em sequência logo após o diretório. Usados aqui: .datest (XML do paciente), .eeg (sinal), .inx (páginas), .mon (montagens).
+ .eeg: int16 LE em páginas de 2 s; em cada página, todas as amostras do canal 1, depois do canal 2... Canal N = <channel>N</channel> do .mon.
+ .inx: uint16 nº de páginas + 2 bytes + 166 bytes por página: estado (olhos fechados, hiperventilado...) e hora hh:mm:ss. Saltos de hora = pausas.
+ Escala: 0,85 µV por unidade, medida contra impressões do próprio software a 10, 25 e 100 µV (16 derivações, r ~0,97).
+ A Meditron desenha o valor gravado positivo para cima; aqui o negativo fica para cima (convenção do EEG), então o sinal é invertido. */
+const MD_UV=-0.85,MD_MAGIC='MEDITRONEXPORTFILE',MD_DIR=328,MD_ENT=264,MD_INX=166;
+function isMeditron(u8){return u8.length>MD_DIR&&td.decode(u8.subarray(0,MD_MAGIC.length))===MD_MAGIC}
+function mdFiles(u8){const dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength),n=dv.getUint32(320,true),f={};
+ if(!(n>0&&n<200)||MD_DIR+n*MD_ENT>u8.length)throw new Error('diretório do .mdt inválido');
+ let p=MD_DIR+n*MD_ENT;
+ for(let i=0;i<n;i++){const o=MD_DIR+i*MD_ENT,z=u8.indexOf(0,o),name=td.decode(u8.subarray(o,z<0||z>o+256?o+256:z)).toLowerCase(),sz=dv.getUint32(o+256,true)+dv.getUint32(o+260,true)*2**32;
+  if(p+sz>u8.length)throw new Error(`arquivo ${name} do .mdt está incompleto`);f[name]=u8.subarray(p,p+sz);p+=sz}
+ return f}
+function parseMeditron(buf){
+ const u8=new Uint8Array(buf);if(!isMeditron(u8))throw new Error('Arquivo .mdt não parece ser da Meditron');
+ const F=mdFiles(u8),warn=[],txt=k=>F[k]?td.decode(F[k]):'';
+ if(!F['.eeg'])throw new Error('o .mdt não tem o sinal (.eeg)');
+ const ds=txt('.datest'),tag=t=>{const m=new RegExp(`<${t}>([^<]*)</${t}>`).exec(ds);return m?m[1].trim():''};
+ /* .mon: rótulo e amostragem de cada canal (pela primeira montagem que cita o canal) */
+ const lab={};let fs=0;for(const m of txt('.mon').matchAll(/<trace>([\s\S]*?)<\/trace>/g)){const g=t=>{const x=new RegExp(`<${t}>([^<]*)</${t}>`).exec(m[1]);return x?x[1].trim():''};
+  const c=+g('channel'),s=+g('samplespersec');if(c>0&&+g('referencechannel')===0&&!lab[c])lab[c]=g('label');if(s>0&&!fs)fs=s}
+ if(!fs){fs=256;warn.push('amostragem não encontrada no .mon: usando 256 Hz')}
+ /* .inx: uma entrada por página */
+ const ix=F['.inx'],pages=[];if(ix&&ix.length>=4){const n=ix[0]|ix[1]<<8;
+  for(let i=0;i<n&&4+(i+1)*MD_INX<=ix.length;i++){const o=4+i*MD_INX,s=(a,b)=>{const z=ix.subarray(o+a,o+b),k=z.indexOf(0);return td.decode(k<0?z:z.subarray(0,k)).trim()};
+   pages.push({state:s(2,28),hms:s(28,60)})}}
+ const E=F['.eeg'],np=pages.length;let pd=2,nch=0;
+ for(const d of [2,1,4,10]){const per=np?E.length/np:0,c=per/(fs*d*2);if(np&&Number.isInteger(c)&&c>0&&c<=256){pd=d;nch=c;break}}
+ if(!nch){const mx=Math.max(0,...Object.keys(lab).map(Number));if(mx>0&&E.length%(mx*fs*pd*2)===0)nch=mx;else throw new Error('não consegui deduzir o nº de canais do .mdt');warn.push('índice de páginas (.inx) ausente ou incoerente')}
+ const ps=fs*pd,P=Math.floor(E.length/(nch*ps*2)),dv=new DataView(E.buffer,E.byteOffset,E.byteLength),sig=[];
+ if(np&&P!==np)warn.push(`.inx com ${np} páginas, sinal com ${P}`);
+ for(let c=0;c<nch;c++){const d=new Float32Array(P*ps);
+  for(let p=0;p<P;p++){let q=(p*nch+c)*ps*2;for(let i=0;i<ps;i++,q+=2)d[p*ps+i]=dv.getInt16(q,true)*MD_UV}
+  sig.push({label:lab[c+1]||`Canal ${c+1}`,unit:'µV',fs,data:d})}
+ /* hora: data do .datest + hora da primeira página; pausas pelos saltos de hora entre páginas */
+ const y=+tag('anio')||2000,mo=+tag('mes')||1,dy=+tag('dia')||1,hm=pg=>{const m=/^(\d\d?):(\d\d):(\d\d)$/.exec(pg&&pg.hms||'');return m?(+m[1]*3600+ +m[2]*60+ +m[3]):null};
+ const h0=hm(pages[0]),w0=new Date(y,mo-1,dy).getTime()+(h0??0)*1000,bt=[[0,w0]],ann=[];let extra=0,st=null,prev=h0;
+ pages.slice(0,P).forEach((q,k)=>{const t=k*pd,h=hm(q);
+  if(k&&h!=null&&prev!=null){let gap=h-prev;if(gap<-12*3600)gap+=86400;gap-=pd;if(gap>1.5){extra+=gap;bt.push([t,w0+(t+extra)*1000]);ann.push({t,text:`Pausa ${Math.round(gap)} s`})}}
+  if(h!=null)prev=h;
+  if(q.state&&q.state!==st){st=q.state;ann.push({t,text:st.charAt(0).toUpperCase()+st.slice(1)})}});
+ if(!np)warn.push('sem horários por página');
+ const clock=t=>{let lo=0,hi=bt.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(bt[m][0]<=t)lo=m;else hi=m-1}return new Date(bt[lo][1]+(t-bt[lo][0])*1000)};
+ const sx=tag('sexo').toUpperCase(),ap=tag('apellido'),no=tag('nombres');
+ return {name:[ap,no].filter(Boolean).join(', '),start:new Date(w0),dur:P*pd,signals:sig,ann,src:'Meditron',clock,warn:warn.join('; '),
+  hsex:sx==='F'?'Feminino':sx==='M'?'Masculino':'',hbirth:'',hage:/^\d+$/.test(tag('edad'))?tag('edad'):''}
+}
+
 function nmPair(l){const [a,b]=l.trim().split('-').map(x=>(x||'').trim().toUpperCase()),R=/^(RF|ABS|REF)$/;
  if(R.test(b))return [canon(a)];if(R.test(a))return [canon(b)];if(/^(CAR|MED|AVG|LAR)$/.test(b))return [canon(a),'AVG'];return [canon(a),canon(b)]}
 function parseMontDAT(buf){const u8=new Uint8Array(buf),dv=new DataView(buf),out=[];let p=4;
@@ -1039,7 +1090,7 @@ function qeeg(rec,opt={}){
  for(let k=1;k<K;k++){const f=k*df;if(f<6||f>13)continue;let s=0;for(const i of post)s+=A[i][k];if(s>pv){pv=s;pk=f}}
  return {n,rej,mode,abs,rel,chs,peak:pk,ref:ears?'A1+A2':'sem A1/A2'}
 }
-if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,parseICelera,isICelera,readMDB,parseNatus,isNatus,nxERD,nxENT,nxSTC,nxSNC,nxETC,isBW,parseBW,readEvt,readFas,buildMontage,derive,applyFilters,canon};return}
+if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,parseICelera,isICelera,readMDB,parseNatus,isNatus,parseMeditron,isMeditron,nxERD,nxENT,nxSTC,nxSNC,nxETC,isBW,parseBW,readEvt,readFas,buildMontage,derive,applyFilters,canon};return}
 /* ===== DEMO sintético ===== */
 function demo(){
  const fs=256,T=120,N=fs*T,names='FP1 FP2 F7 F3 FZ F4 F8 T3 C3 CZ C4 T4 T5 P3 PZ P4 T6 O1 O2 A1 A2'.split(' ');
@@ -1146,13 +1197,13 @@ async function openFiles(list,pick){const fs=[...list];if(!fs.length)return;
  /* window.eegNative only exists in the optional desktop wrapper (Electron) of the original reader, github.com/marcelouftm-hash/one-global-eeg-reader; on the web it is undefined and these branches are skipped. */
  if(window.eegNative&&!pick){const e0=fs.find(f=>/\.(ex\d|eeg)$/i.test(f.name));if(e0&&!fs.some(f=>/\.(evt|evxml)$/i.test(f.name))){try{for(const s of await window.eegNative.siblings(e0))fs.push(new File([s.data],s.name))}catch(err){}}}
  const nxStem=f=>f.name.replace(/\.[^.]+$/,'').replace(/_\d+$/,'').toLowerCase(),nxm=[...new Map(fs.filter(f=>/\.erd$/i.test(f.name)).map(f=>[nxStem(f),f])).values()];
- const base=f=>f.name.replace(/\.[^.]+$/,'').toLowerCase(),exs=nxm.length?[]:fs.filter(f=>/\.(ex\d|eeg)$/i.test(f.name)&&f.size>1000),ices=[];
- if(!exs.length&&!nxm.length)for(const f of fs.filter(f=>/\.dat$/i.test(f.name)&&f.size>IC_CH0+IC_CW))if(isICelera(new Uint8Array(await f.slice(0,IC_CH0+IC_CW).arrayBuffer())))ices.push(f);
- const cand=exs.length?exs:nxm.length?nxm:ices;
+ const base=f=>f.name.replace(/\.[^.]+$/,'').toLowerCase(),exs=nxm.length?[]:fs.filter(f=>/\.(ex\d|eeg)$/i.test(f.name)&&f.size>1000),ices=[],mdts=fs.filter(f=>/\.mdt$/i.test(f.name)&&f.size>MD_DIR);
+ if(!exs.length&&!nxm.length&&!mdts.length)for(const f of fs.filter(f=>/\.dat$/i.test(f.name)&&f.size>IC_CH0+IC_CW))if(isICelera(new Uint8Array(await f.slice(0,IC_CH0+IC_CW).arrayBuffer())))ices.push(f);
+ const cand=exs.length?exs:nxm.length?nxm:mdts.length?mdts:ices;
  if(!pick&&cand.length>1){const box=$('empty');box.hidden=false;box.querySelector('.card').innerHTML='<h2>Escolha o exame</h2><p>Esta pasta tem '+cand.length+' exames.</p><div id="exlist" class="row" style="flex-direction:column;align-items:stretch"></div>';
-  cand.sort((a,b)=>a.name.localeCompare(b.name)).forEach((f,i)=>{const b=document.createElement('button');b.textContent=(isAnon()?'Exame '+(i+1):f.name.replace(/(_\d+)?\.(ex\d|eeg|dat|erd)$/i,''))+'  ·  '+(f.size/1e6).toFixed(1)+' MB';b.style.textAlign='left';b.onclick=()=>openFiles(fs,f);$('exlist').append(b)});$('meta').textContent='Pasta com vários exames';return}
- const ex=exs.length?pick||exs[0]:null,ice=!ex&&ices.length?pick||ices[0]:null,nx=!ex&&!ice&&nxm.length?pick||nxm[0]:null;
- if(!ex&&!ice&&!nx&&!fs.some(f=>/\.(edf|bdf|rec)$/i.test(f.name))){$('meta').textContent='Não achei .EX0, .EEG (BW), .DAT do iCelera, .ERD do Natus nem .EDF. Recebi: '+fs.slice(0,8).map(f=>f.name).join(', ')+(fs.length>8?'…':'');return}
+  cand.sort((a,b)=>a.name.localeCompare(b.name)).forEach((f,i)=>{const b=document.createElement('button');b.textContent=(isAnon()?'Exame '+(i+1):f.name.replace(/(_\d+)?\.(ex\d|eeg|dat|erd|mdt)$/i,''))+'  ·  '+(f.size/1e6).toFixed(1)+' MB';b.style.textAlign='left';b.onclick=()=>openFiles(fs,f);$('exlist').append(b)});$('meta').textContent='Pasta com vários exames';return}
+ const ex=exs.length?pick||exs[0]:null,nx=!ex&&nxm.length?pick||nxm[0]:null,md=!ex&&!nx&&mdts.length?pick||mdts[0]:null,ice=!ex&&!nx&&!md&&ices.length?pick||ices[0]:null;
+ if(!ex&&!ice&&!nx&&!md&&!fs.some(f=>/\.(edf|bdf|rec)$/i.test(f.name))){$('meta').textContent='Não achei .EX0, .EEG (BW), .DAT do iCelera, .ERD do Natus, .MDT da Meditron nem .EDF. Recebi: '+fs.slice(0,8).map(f=>f.name).join(', ')+(fs.length>8?'…':'');return}
  try{let r,nm,xml='';
   if(ex&&/\.eeg$/i.test(ex.name)){const ab=await ex.arrayBuffer();if(!isBW(ab))throw new Error(isNatus(new Uint8Array(ab),0x90)?'Este .eeg é de um exame Natus: abra a pasta inteira do exame (o sinal fica nos arquivos .erd)':'Este .EEG não é do BW/Neurovirtual (formato ainda não suportado)');const b=base(ex),ev=fs.find(f=>/\.evxml$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.evxml$/i.test(f.name));
    const mo=fs.find(f=>/\.montages$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.montages$/i.test(f.name));r=parseBW(ab,{evxml:ev?await ev.text():'',mont:mo?await mo.arrayBuffer():null});nm=ex.name;if(!ev&&!window.eegNative)setTimeout(()=>flash('Aberto sem eventos. Para trazê-los, use Abrir pasta (a pasta do exame). No app instalado isso é automático.'),600)}
@@ -1163,6 +1214,7 @@ async function openFiles(list,pick){const fs=[...list];if(!fs.length)return;
    const ff=pick(/\.fft$/i);if(ff){const ep=readFFT(await ff.arrayBuffer());const ok=ep.filter(x=>x.t<r.dur&&r.clock(x.t).toTimeString().slice(0,8)===x.clk);r.fft=ok.length===ep.length&&ok.length?ok.map(x=>x.t):[];if(ep.length&&!r.fft.length)setTimeout(()=>flash('O .fft não é deste exame: mapa em modo automático'),400)}}
   else if(ice){const b=base(ice),md=fs.find(f=>/\.mdb$/i.test(f.name)&&base(f)===b)||(ices.length===1&&fs.filter(f=>/\.mdb$/i.test(f.name)).length===1?fs.find(f=>/\.mdb$/i.test(f.name)):null);
    r=parseICelera(await ice.arrayBuffer(),{mdb:md&&await md.arrayBuffer()});nm=ice.name;if(r.note){const n=r.note;setTimeout(()=>flash(n,6000),400)}}
+  else if(md){r=parseMeditron(await md.arrayBuffer());nm=md.name}
   else if(nx){const st=nxStem(nx),of=f=>nxStem(f)===st,one=re=>fs.find(f=>of(f)&&re.test(f.name)),buf=async f=>f?await f.arrayBuffer():null,erd=[],etc={};
    for(const f of fs.filter(f=>of(f)&&/\.erd$/i.test(f.name)))erd.push({name:f.name,buf:await f.arrayBuffer()});
    for(const f of fs.filter(f=>of(f)&&/\.etc$/i.test(f.name)))etc[f.name.toLowerCase().replace(/\.etc$/,'')]=await f.arrayBuffer();
@@ -1171,7 +1223,7 @@ async function openFiles(list,pick){const fs=[...list];if(!fs.length)return;
    if(!stc||!snc||!ent){const n='Para trazer horários e anotações, abra a pasta inteira do exame Natus (faltou '+[[stc,'.stc'],[snc,'.snc'],[ent,'.ent']].filter(a=>!a[0]).map(a=>a[1]).join(', ')+')';setTimeout(()=>flash(n,6000),400)}}
   else{const f=fs.find(f=>/\.(edf|bdf|rec)$/i.test(f.name))||fs[0];r=parseEDF(await f.arrayBuffer());nm=f.name}
   if(!r.signals.length)throw new Error('Sem canais de sinal');
-  const tag=t=>{const m=new RegExp(`<${t}>([^<]*)</${t}>`).exec(xml);return m?m[1].trim():''};r.sex=tag('Sexo')||r.hsex||'';r.birth=tag('DataNasc')||r.hbirth||'';r.age=tag('Idade');if(!r.age&&r.birth){const [d,m,y]=r.birth.split('/').map(Number),st=r.start;let a=st.getFullYear()-y;if(st.getMonth()+1<m||(st.getMonth()+1===m&&st.getDate()<d))a--;r.age=String(a)}
+  const tag=t=>{const m=new RegExp(`<${t}>([^<]*)</${t}>`).exec(xml);return m?m[1].trim():''};r.sex=tag('Sexo')||r.hsex||'';r.birth=tag('DataNasc')||r.hbirth||'';r.age=tag('Idade')||r.hage||'';if(!r.age&&r.birth){const [d,m,y]=r.birth.split('/').map(Number),st=r.start;let a=st.getFullYear()-y;if(st.getMonth()+1<m||(st.getMonth()+1===m&&st.getDate()<d))a--;r.age=String(a)}
   load(r,nm)}
  catch(e){$('meta').textContent='Erro ao abrir: '+e.message}}
 $('open').onclick=$('open2').onclick=()=>$('file').click();
