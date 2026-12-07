@@ -63,15 +63,15 @@ but it has **not been checked against a real EEG-1200A file**.
 
 EEG electrodes span ±3200 µV over the 16-bit range: **0.0977 µV per unit**
 (6399.902 / 65535). DC inputs (codes 42–73) span ±12002.9 mV. These are the
-calibrations that MNE-Python and EDFbrowser use. In the sample, posterior
-alpha (10.2 Hz) measured O1–A1 is about 10 µV RMS between 1 and 30 Hz, which
-is plausible. Stored values are taken as true polarity (no inversion), as for
-EDF.
+calibrations that MNE-Python and EDFbrowser use, and they are **confirmed**
+against an EDF of the sample exported by the Nihon Kohden software: its
+digital samples are identical to the `.EEG` samples for every channel, and its
+physical range maps them at the same 0.0977 µV per unit with the same sign.
+So the reader shows the same values and polarity as that EDF. The export also
+labels the channels `Fp1-Ref`, `F3-Ref`…, consistent with the recording
+reference below.
 
-**Pending:** compare against a printout or an EDF export made by the Nihon
-Kohden software to confirm amplitude and polarity.
-
-### Recording reference
+## Recording reference
 
 The amplifier records each electrode against the system reference named in
 the `.21E` (`SystemReference=C3,C4`, the mean of C3 and C4). In the sample, C3
@@ -112,8 +112,11 @@ event count and the events follow from +0x14, 45 bytes each:
 | 20 | 6 | Elapsed time `hhmmss` |
 | 26 | 14 | Wall clock `(yymmddhhmmss)` |
 
-A second set of blocks (at index *i* + 22) holds sub-second parts; the reader
-ignores them (they move events by less than one second). Events are placed by
+A second set of blocks (at index *i* + 22, present when there are at most 21
+log blocks) holds the sub-second part of each event, in the same order: six
+digits of microseconds at byte 24 of each 45-byte record. In the sample these
+give exactly the event times of the EDF exported by the Nihon Kohden software
+(for example 203.32 s and 950.06 s). Events are placed by
 their wall-clock time inside the data block that contains it; the elapsed time
 is a fallback. Common texts are translated: `PHOTO 3Hz` → `Foto 3 Hz`,
 `EYES OPEN`/`EYES CLOSED` → `Olhos abertos`/`Olhos fechados`, `HV START`/`HV END`

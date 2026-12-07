@@ -60,8 +60,15 @@ const E21 = '[ELECTRODE]\r\n0000=Fp1\r\n0001=Fp2\r\n0004=C3\r\n0019=E\r\n0022=A1
   + '[REFERENCE]\r\n0076=$A1\r\n[SYSTEM_SETUP]\r\nSystemReference=C3,C4\r\n';
 
 // .LOG: one log block with 45-byte events: 20 bytes of text, then "hhmmss(yymmddhhmmss)".
-function makeLOG(events) {
-  const out = Buffer.alloc(0x400 + 0x14 + events.length * 45);
+// With `micro`, a sub-second block (index 22) holds the microseconds of each event at byte 24.
+function makeLOG(events, micro) {
+  const sub = 0x400 + 0x14 + events.length * 45;
+  const out = Buffer.alloc(sub + (micro ? 0x14 + events.length * 45 : 0));
+  if (micro) {
+    out.writeUInt32LE(sub, 0x92 + 22 * 20);
+    out[sub + 0x12] = events.length;
+    micro.forEach((us, i) => out.write(`0000${String(us).padStart(6, '0')}0000${String(us).padStart(6, '0')}`, sub + 0x14 + i * 45 + 20, 'latin1'));
+  }
   out.write(VER, 0, 'latin1');
   out[0x91] = 1;
   out.writeUInt32LE(0x400, 0x92);
@@ -129,7 +136,7 @@ test('joins data blocks, marks pauses, and places .LOG events by wall clock', ()
       ['REC START IA EEG', '000000', '260514093000'],
       ['PHOTO 3Hz', '000002', '260514093002'],
       ['HV START', '000101', '260514093101'],
-    ]),
+    ], [0, 460000, 0]),
   });
   assert.strictEqual(r.dur, 7);
   assert.strictEqual(r.signals[0].data.length, 7 * FS);
@@ -139,7 +146,7 @@ test('joins data blocks, marks pauses, and places .LOG events by wall clock', ()
   assert.strictEqual(r.clock(3).getSeconds(), 3);
   assert.ok(Math.abs(r.signals[0].data[4 * FS] - 11 * 6399.902 / 65535) < 1e-3);
   assert.deepStrictEqual(r.ann.map((a) => [a.t, a.text]), [
-    [0, 'Início da gravação'], [2, 'Foto 3 Hz'], [4, 'Pausa 56 s'], [5, 'HV início'],
+    [0, 'Início da gravação'], [2.46, 'Foto 3 Hz'], [4, 'Pausa 56 s'], [5, 'HV início'],
   ]);
 });
 
