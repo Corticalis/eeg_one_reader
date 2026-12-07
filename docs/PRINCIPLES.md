@@ -36,7 +36,7 @@ These rules come from the project owner and apply to every change.
 ## PDF export
 
 - The exported PDF **includes patient identification** on each page (name and
-  exam date), because physicians take it straight to Corticalis, unless the
+  exam date), because physicians can take it straight to Corticalis, unless the
   user turns on **Anonymize**.
 - There is no "this is not a report" footer in the PDF, by the owner's choice.
 - On screen, the app does state that it is a study tool: a first-run notice
