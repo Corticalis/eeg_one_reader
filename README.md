@@ -11,7 +11,8 @@ patient data ever leaves the user's device.
 ## What it does
 
 - Opens EEG exams from Neuromap/Neurotec (`.EX0`), BW/Neurovirtual (`.eeg`),
-  iCelera (`.DAT`), Natus NeuroWorks/XLTEK (exam folder with `.erd`) and EDF,
+  iCelera (`.DAT`), Natus NeuroWorks/XLTEK (exam folder with `.erd`), EMSA
+  (`.PLG` with `.HOR` and `.LBK`) and EDF,
   plus a built-in synthetic example.
 - Lets the user hide a noisy channel by clicking its name (switching montage
   and back restores it) and choose which grid lines to show.
