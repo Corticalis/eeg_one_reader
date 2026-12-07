@@ -576,6 +576,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
        <li><b>Natus NeuroWorks / XLTEK</b>Arraste a pasta do exame ou selecione juntos todos os seus arquivos (.erd, .etc, .stc, .snc, .ent, .eeg).</li>
        <li><b>EMSA</b>Arraste a pasta do exame ou selecione juntos os arquivos .PLG, .HOR e .LBK.</li>
        <li><b>Meditron</b>Selecione o arquivo .mdt exportado pelo software da Meditron.</li>
+       <li><b>Nihon Kohden</b>Arraste a pasta do exame ou selecione juntos os arquivos .EEG, .21E, .LOG e .PNT.</li>
        <li><b>EDF</b>Arraste ou selecione um único arquivo .edf.</li>
       </ul>
       <div class="row"><button class="pri open" id="open2">Escolher arquivos</button><button id="demo">Ver traçado de exemplo</button></div>
@@ -1125,6 +1126,74 @@ function parseMeditron(buf){
   hsex:sx==='F'?'Feminino':sx==='M'?'Masculino':'',hbirth:'',hage:/^\d+$/.test(tag('edad'))?tag('edad'):''}
 }
 
+/* ===== Nihon Kohden (EEG-1100 / EEG-1200 / EEG-2100 / JE-921A; .EEG + .21E + .LOG + .PNT) =====
+ .EEG: texto da versão no byte 0 ("EEG-1100C V01.00"); byte 0x91 = nº de blocos de controle, endereços uint32 em 0x92 + 20*i;
+ no bloco de controle, byte +17 = nº de blocos de dados, endereços uint32 em +18 + 20*j. No bloco de dados: +0x14 data/hora BCD (aa mm dd hh mm ss),
+ +0x1A amostragem (uint16 & 0x3FFF), +0x1C duração em 0,1 s, +0x26 nº de canais, +0x27 10 bytes por canal (1º byte = código do eletrodo no .21E);
+ depois, uint16 multiplexado com um canal a mais no fim (marcas). Valor - 32768 = amostra; EEG ±3200 µV (0,0977 µV por unidade, conferido contra o EDF exportado pelo software da Nihon Kohden: mesmos valores), DC ±12002 mV.
+ Aparelhos de alta densidade (EEG-1200A) têm uma cadeia estendida (endereço uint32 em 0x3EE), com endereços de 64 bits, amostragem uint32 e códigos uint16.
+ .21E: "código=nome" nas seções [ELECTRODE] e [REFERENCE]. .LOG: eventos de 45 bytes (texto 20 + "hhmmss(aammddhhmmss)"); frações de segundo no bloco b+22.
+ .PNT: dados do paciente em campos fixos (nome 0x62E, sexo 0x64A, nascimento 0x660).
+ O aparelho grava cada eletrodo contra a referência do sistema (média de C3 e C4, ver [SYSTEM_SETUP] do .21E); as derivações bipolares e contra A1/A2 saem exatas. */
+const NK_VER=/^(EEG-1[12]00[A-C ]|EEG-2100 |DAE-2100D|QI-403A  )/,NK_EEG=6399.902/65535,NK_DC=24005.46/65535;
+const NK_DEF=(()=>{const a='FP1 FP2 F3 F4 C3 C4 P3 P4 O1 O2 F7 F8 T3 T4 T5 T6 FZ CZ PZ E PG1 PG2 A1 A2 T1 T2'.split(' ');for(let i=1;i<=11;i++)a.push('X'+i);for(let i=1;i<=5;i++)a.push('NA'+i);
+ for(let i=1;i<=32;i++)a.push('DC'+String(i).padStart(2,'0'));a.push('BN1','BN2','Mark1','Mark2');for(let i=6;i<=27;i++)a.push('NA'+i);a.push('X12/BP1','X13/BP2','X14/BP3','X15/BP4');for(let i=16;i<=165;i++)a.push('X'+i);a.push('NA28','Z');return a})();
+/* entradas sem eletrodo de EEG que o laboratório não renomeou no .21E: terra (E), poligráficas (X, PG), DC e BN sem uso; ficam de fora para não poluir a tela */
+const NK_SKIP=/^(E|Z|PG\d|X\d+(\/BP\d)?|DC\d+|BN\d*|NA\d+|RFU\d+|Ud|AVG|AV|SD|Aav|0V|Mark\d*)$/i;
+function isNK(u8){return u8.length>0x17fe&&NK_VER.test(td.decode(u8.subarray(0,16)))&&u8[0x17fe]===1}
+function nk21E(txt){const lab=NK_DEF.slice(),ref=new Set();let sec='';
+ for(const l of (txt||'').split(/\r?\n/)){const s=l.trim();if(s.startsWith('[')){sec=s.toUpperCase();continue}
+  if(sec!=='[ELECTRODE]'&&sec!=='[REFERENCE]')continue;const m=/^(\d+)=(.*)$/.exec(s);if(!m)continue;const i=+m[1];while(lab.length<=i)lab.push('');lab[i]=m[2].trim();if(sec==='[REFERENCE]')ref.add(i)}
+ if(!txt)for(let i=76;i<=92;i++)ref.add(i);return {lab,ref}}
+function nkBCD(u8,o){const b=k=>(u8[o+k]>>4)*10+(u8[o+k]&15),y=b(0);return new Date(y<80?2000+y:1900+y,b(1)-1,b(2),b(3),b(4),b(5)).getTime()}
+function nkLOG(buf){const u8=new Uint8Array(buf),dv=new DataView(buf),out=[];if(u8.length<0x92||!NK_VER.test(td.decode(u8.subarray(0,16))))return out;
+ const n=u8[0x91];for(let b=0;b<n&&0x92+b*20+4<=u8.length;b++){const a=dv.getUint32(0x92+b*20,true);if(!a||a+0x14>u8.length)continue;
+  /* frações de segundo: bloco b+22 (quando há até 21 blocos), mesmo nº de eventos; o campo de 6 dígitos no byte 24 do registro é em µs (conferido contra o EDF exportado pelo próprio software) */
+  const sa=n<=21&&0x92+(b+22)*20+4<=u8.length?dv.getUint32(0x92+(b+22)*20,true):0,k=u8[a+0x12],sk=sa&&sa+0x14<=u8.length?u8[sa+0x12]:-1;
+  for(let i=0;i<k;i++){const o=a+0x14+i*45;if(o+45>u8.length)break;const z=u8.subarray(o,o+20),e=z.indexOf(0),text=td.decode(e<0?z:z.subarray(0,e)).trim(),r=td.decode(u8.subarray(o+20,o+40));
+   const m=/^(\d\d)(\d\d)(\d\d)\((\d{12})\)/.exec(r);if(!text||!m)continue;const w=m[4],q=j=>+w.slice(j,j+2),y=q(0);
+   let fr=0;if(sk===k&&sa+0x14+(i+1)*45<=u8.length){const f=/^\d{6}$/.exec(td.decode(u8.subarray(sa+0x14+i*45+24,sa+0x14+i*45+30)));if(f)fr=+f[0]/1e6}
+   out.push({text,el:+m[1]*3600+ +m[2]*60+ +m[3]+fr,wall:new Date(y<80?2000+y:1900+y,q(2)-1,q(4),q(6),q(8),q(10)).getTime()+fr*1000})}}
+ return out}
+function nkPNT(buf){const u8=new Uint8Array(buf),f=(lab,o,n)=>{if(o+n>u8.length||!td.decode(u8.subarray(o-lab.length-8,o)).includes(lab))return'';const z=u8.subarray(o,o+n),e=z.indexOf(0);return td.decode(e<0?z:z.subarray(0,e)).trim()};
+ return {name:f('Name',0x62e,22),sex:f('Sex',0x64a,8),birth:f('Birth',0x660,12)}}
+function nkText(t){if(/^-?REC START\b/i.test(t))return 'Início da gravação';let m=/^PHOTO\s*(\d+(?:\.\d+)?)\s*HZ$/i.exec(t);if(m)return `Foto ${m[1]} Hz`;
+ return ({'EYES OPEN':'Olhos abertos','EYES CLOSED':'Olhos fechados','HV START':'HV início','HV END':'HV fim','HV STOP':'HV fim','PHOTO OFF':'Foto fim','IMP CHECK ON':'Impedância (início)','IMP CHECK OFF':'Impedância (fim)'})[t.toUpperCase()]||t}
+function parseNK(buf,x={}){
+ const u8=new Uint8Array(buf),dv=new DataView(buf);if(!isNK(u8))throw new Error('Este .EEG não parece ser da Nihon Kohden');
+ const {lab,ref}=nk21E(x.e21),warn=[],blocks=[];if(!x.e21)warn.push('sem o .21E: nomes de eletrodo padrão');
+ const ext=dv.getUint32(0x3ee,true),u64=o=>dv.getUint32(o,true)+dv.getUint32(o+4,true)*2**32,okA=a=>a>0&&a<u8.length;
+ if(ext&&okA(ext)){const nc=u8[ext+0x11];for(let c=0;c<nc;c++){const ca=u64(ext+0x12+c*24);if(!okA(ca))continue;
+   for(let j=0,nd=u8[ca+0x11];j<nd;j++){const da=u64(ca+0x14+j*24);if(!okA(da))continue;const n=dv.getUint16(da+0x44,true),idx=[];for(let i=0;i<n;i++)idx.push(dv.getUint16(da+0x48+i*10,true));
+    blocks.push({fs:dv.getUint32(da+0x28,true),dur:dv.getUint32(da+0x2c,true),idx,off:da+0x48+n*10,wall:null})}}}
+ else{const nc=u8[0x91];for(let c=0;c<nc;c++){const ca=dv.getUint32(0x92+c*20,true);if(!okA(ca))continue;
+   for(let j=0,nd=u8[ca+17];j<nd;j++){const da=dv.getUint32(ca+18+j*20,true);if(!okA(da))continue;const n=u8[da+0x26],idx=[];for(let i=0;i<n;i++)idx.push(u8[da+0x27+i*10]);
+    blocks.push({fs:dv.getUint16(da+0x1a,true)&0x3fff,dur:dv.getUint32(da+0x1c,true),idx,off:da+0x27+n*10,wall:nkBCD(u8,da+0x14)})}}}
+ if(!blocks.length)throw new Error('o .EEG da Nihon Kohden não tem blocos de sinal');
+ const b0=blocks[0],fs=b0.fs,key=b=>b.idx.join(',');
+ const use=blocks.filter(b=>b.fs===fs&&key(b)===key(b0)&&b.dur>0);if(use.length<blocks.length)warn.push('blocos com canais ou amostragem diferentes foram ignorados');
+ const w=b0.idx.length+1;let N=0;for(const b of use){b.n=Math.min(Math.round(b.dur*fs/10),Math.floor((u8.length-b.off)/(2*w)));if(b.n<Math.round(b.dur*fs/10))warn.push('sinal incompleto no .EEG');N+=b.n}
+ const hdr=td.decode(u8.subarray(0x40,0x4e)),hm=/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)(\d\d)$/.exec(hdr),w0=hm?new Date(+hm[1],hm[2]-1,+hm[3],+hm[4],+hm[5],+hm[6]).getTime():null;
+ if(b0.wall==null)b0.wall=w0??0;
+ const keep=[];b0.idx.forEach((c,k)=>{const l=lab[c]||NK_DEF[c]||`Canal ${c}`;if(ref.has(c)||NK_SKIP.test(l))return;keep.push({k,c,l,dc:c>=42&&c<=73})});
+ const sig=keep.map(o=>({label:o.l,unit:o.dc?'mV':'µV',fs,data:new Float32Array(N)}));
+ const bt=[],ann=[];let p=0;
+ use.forEach((b,bi)=>{const t=p/fs;let wall=b.wall;
+  if(bi){const prev=bt[bt.length-1],exp=prev[1]+(t-prev[0])*1000;if(wall==null||wall<exp)wall=exp;const gap=(wall-exp)/1000;if(gap>1.5)ann.push({t,text:`Pausa ${Math.round(gap)} s`})}
+  bt.push([t,wall]);
+  for(let i=0;i<b.n;i++){const r=b.off+i*w*2;for(let s=0;s<keep.length;s++){const o=keep[s],v=dv.getUint16(r+o.k*2,true);sig[s].data[p+i]=o.dc?v*NK_DC-12002.9:v*NK_EEG-3200}}
+  p+=b.n});
+ const clock=t=>{let lo=0,hi=bt.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(bt[m][0]<=t)lo=m;else hi=m-1}return new Date(bt[lo][1]+(t-bt[lo][0])*1000)};
+ /* eventos do .LOG: pelo horário entre parênteses, dentro do trecho que contém o horário (o tempo decorrido só é usado se o horário não servir) */
+ const tOf=ms=>{let best=null;for(let k=0;k<bt.length;k++){if(bt[k][1]<=ms+500){const t=bt[k][0]+(ms-bt[k][1])/1000,end=k+1<bt.length?bt[k+1][0]:N/fs;best=Math.max(bt[k][0],Math.min(t,end))}}return best};
+ if(x.log){let lg=[];try{lg=nkLOG(x.log)}catch(e){warn.push('não consegui ler os eventos (.LOG)')}
+  for(const e of lg){let t=tOf(e.wall);if(t==null||t>N/fs)t=e.el<=N/fs?e.el:null;if(t!=null)ann.push({t,text:nkText(e.text)})}}
+ const pt=x.pnt?nkPNT(x.pnt):{},sx=(pt.sex||'').toLowerCase(),bd=/^(\d{4})\/(\d\d)\/(\d\d)$/.exec(pt.birth||'');
+ return {name:pt.name||'',start:new Date(bt[0][1]),dur:N/fs,signals:sig,ann:ann.sort((a,b)=>a.t-b.t),src:'Nihon Kohden',clock,warn:warn.join('; '),
+  hsex:sx.startsWith('f')?'Feminino':sx.startsWith('m')?'Masculino':'',hbirth:bd?`${bd[3]}/${bd[2]}/${bd[1]}`:'',
+  note:!x.log||!x.pnt||!x.e21?'Abra a pasta inteira do exame Nihon Kohden (.EEG, .21E, .LOG e .PNT): faltou '+[[x.e21,'.21E'],[x.log,'.LOG'],[x.pnt,'.PNT']].filter(a=>!a[0]).map(a=>a[1]).join(', '):''}
+}
+
 function nmPair(l){const [a,b]=l.trim().split('-').map(x=>(x||'').trim().toUpperCase()),R=/^(RF|ABS|REF)$/;
  if(R.test(b))return [canon(a)];if(R.test(a))return [canon(b)];if(/^(CAR|MED|AVG|LAR)$/.test(b))return [canon(a),'AVG'];return [canon(a),canon(b)]}
 function parseMontDAT(buf){const u8=new Uint8Array(buf),dv=new DataView(buf),out=[];let p=4;
@@ -1173,7 +1242,7 @@ function qeeg(rec,opt={}){
  for(let k=1;k<K;k++){const f=k*df;if(f<6||f>13)continue;let s=0;for(const i of post)s+=A[i][k];if(s>pv){pv=s;pk=f}}
  return {n,rej,mode,abs,rel,chs,peak:pk,ref:ears?'A1+A2':'sem A1/A2'}
 }
-if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,parseICelera,isICelera,readMDB,parseNatus,isNatus,parseEMSA,isEMSA,emHOR,emLBK,parseMeditron,isMeditron,nxERD,nxENT,nxSTC,nxSNC,nxETC,isBW,parseBW,fotoTrains,fotoHz,xmlText,readEvt,readFas,buildMontage,derive,applyFilters,canon};return}
+if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,parseICelera,isICelera,readMDB,parseNatus,isNatus,parseEMSA,isEMSA,emHOR,emLBK,parseMeditron,isMeditron,parseNK,isNK,nkLOG,nkPNT,nk21E,nxERD,nxENT,nxSTC,nxSNC,nxETC,isBW,parseBW,fotoTrains,fotoHz,xmlText,readEvt,readFas,buildMontage,derive,applyFilters,canon};return}
 /* ===== DEMO sintético ===== */
 function demo(){
  const fs=256,T=120,N=fs*T,names='FP1 FP2 F7 F3 FZ F4 F8 T3 C3 CZ C4 T4 T5 P3 PZ P4 T6 O1 O2 A1 A2'.split(' ');
@@ -1287,9 +1356,11 @@ async function openFiles(list,pick){const fs=[...list];if(!fs.length)return;
  if(!pick&&cand.length>1){const box=$('empty');box.hidden=false;box.querySelector('.card').innerHTML='<h2>Escolha o exame</h2><p>Esta pasta tem '+cand.length+' exames.</p><div id="exlist" class="row" style="flex-direction:column;align-items:stretch"></div>';
   cand.sort((a,b)=>a.name.localeCompare(b.name)).forEach((f,i)=>{const b=document.createElement('button');b.textContent=(isAnon()?'Exame '+(i+1):f.name.replace(/(_\d+)?\.(ex\d|eeg|dat|erd|plg|mdt)$/i,''))+'  ·  '+(f.size/1e6).toFixed(1)+' MB';b.style.textAlign='left';b.onclick=()=>openFiles(fs,f);$('exlist').append(b)});$('meta').textContent='Pasta com vários exames';return}
  const ex=exs.length?pick||exs[0]:null,nx=!ex&&nxm.length?pick||nxm[0]:null,md=!ex&&!nx&&mdts.length?pick||mdts[0]:null,ice=!ex&&!nx&&!md&&ices.length?pick||ices[0]:null,em=!ex&&!ice&&!nx&&!md&&ems.length?pick||ems[0]:null;
- if(!ex&&!ice&&!nx&&!md&&!em&&!fs.some(f=>/\.(edf|bdf|rec)$/i.test(f.name))){$('meta').textContent='Não achei .EX0, .EEG (BW), .DAT do iCelera, .ERD do Natus, .PLG da EMSA, .MDT da Meditron nem .EDF. Recebi: '+fs.slice(0,8).map(f=>f.name).join(', ')+(fs.length>8?'…':'');return}
+ if(!ex&&!ice&&!nx&&!md&&!em&&!fs.some(f=>/\.(edf|bdf|rec)$/i.test(f.name))){$('meta').textContent='Não achei .EX0, .EEG (BW ou Nihon Kohden), .DAT do iCelera, .ERD do Natus, .PLG da EMSA, .MDT da Meditron nem .EDF. Recebi: '+fs.slice(0,8).map(f=>f.name).join(', ')+(fs.length>8?'…':'');return}
  try{let r,nm,xml='';
-  if(ex&&/\.eeg$/i.test(ex.name)){const ab=await ex.arrayBuffer();if(!isBW(ab))throw new Error(isNatus(new Uint8Array(ab),0x90)?'Este .eeg é de um exame Natus: abra a pasta inteira do exame (o sinal fica nos arquivos .erd)':'Este .EEG não é do BW/Neurovirtual (formato ainda não suportado)');const b=base(ex),ev=fs.find(f=>/\.evxml$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.evxml$/i.test(f.name)),stx=fs.find(f=>/\.stxml$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.stxml$/i.test(f.name));
+  if(ex&&/\.eeg$/i.test(ex.name)&&isNK(new Uint8Array(await ex.slice(0,0x1800).arrayBuffer()))){const b=base(ex),side=re=>fs.find(f=>base(f)===b&&re.test(f.name))||(exs.length===1&&fs.filter(f=>re.test(f.name)).length===1?fs.find(f=>re.test(f.name)):null),e2=side(/\.21e$/i),lg=side(/\.log$/i),pn=side(/\.pnt$/i);
+   r=parseNK(await ex.arrayBuffer(),{e21:e2?td.decode(new Uint8Array(await e2.arrayBuffer())):'',log:lg?await lg.arrayBuffer():null,pnt:pn?await pn.arrayBuffer():null});nm=ex.name;if(r.note){const n=r.note;setTimeout(()=>flash(n,6000),400)}}
+  else if(ex&&/\.eeg$/i.test(ex.name)){const ab=await ex.arrayBuffer();if(!isBW(ab))throw new Error(isNatus(new Uint8Array(ab),0x90)?'Este .eeg é de um exame Natus: abra a pasta inteira do exame (o sinal fica nos arquivos .erd)':'Este .EEG não é do BW/Neurovirtual nem da Nihon Kohden (formato ainda não suportado)');const b=base(ex),ev=fs.find(f=>/\.evxml$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.evxml$/i.test(f.name)),stx=fs.find(f=>/\.stxml$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.stxml$/i.test(f.name));
    const mo=fs.find(f=>/\.montages$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.montages$/i.test(f.name));r=parseBW(ab,{evxml:ev?xmlText(await ev.arrayBuffer()):'',stxml:stx?xmlText(await stx.arrayBuffer()):'',mont:mo?await mo.arrayBuffer():null});nm=ex.name;if(!ev&&!window.eegNative)setTimeout(()=>flash('Aberto sem eventos (HV, olhos). Eles ficam no computador do BW, em C:\\BWAnalysis\\Data\\(paciente): abra o .eeg junto com o .evXML e o .stXML de lá.'),600)}
   else if(ex){const b=base(ex),pick=re=>fs.find(f=>base(f)===b&&re.test(f.name))||fs.find(f=>re.test(f.name));
    const e=pick(/\.evt$/i),fa=pick(/\.fas$/i),xm=pick(/\.xml$/i);xml=xm?await xm.text():'';
