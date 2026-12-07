@@ -576,6 +576,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
        <li><b>Natus NeuroWorks / XLTEK</b>Arraste a pasta do exame ou selecione juntos todos os seus arquivos (.erd, .etc, .stc, .snc, .ent, .eeg).</li>
        <li><b>EMSA</b>Arraste a pasta do exame ou selecione juntos os arquivos .PLG, .HOR e .LBK.</li>
        <li><b>Meditron</b>Selecione o arquivo .mdt exportado pelo software da Meditron.</li>
+       <li><b>Neurosoft</b>Selecione o arquivo .nspack exportado pelo software da Neurosoft (Neuron-Spectrum).</li>
        <li><b>Nihon Kohden</b>Arraste a pasta do exame ou selecione juntos os arquivos .EEG, .21E, .LOG e .PNT.</li>
        <li><b>EDF</b>Arraste ou selecione um único arquivo .edf.</li>
       </ul>
@@ -1194,6 +1195,167 @@ function parseNK(buf,x={}){
   note:!x.log||!x.pnt||!x.e21?'Abra a pasta inteira do exame Nihon Kohden (.EEG, .21E, .LOG e .PNT): faltou '+[[x.e21,'.21E'],[x.log,'.LOG'],[x.pnt,'.PNT']].filter(a=>!a[0]).map(a=>a[1]).join(', '):''}
 }
 
+/* ===== Neurosoft (Neuron-Spectrum / Neurosoft EEG; exame exportado em .nspack) =====
+ .nspack = zip (deflate, com Zip64) com:
+  Neurosoft.DB: banco SQLite com paciente (Patients: LastName/FirstName/MiddleName, Sex, Birthday) e exame (Exams: ExamDate em UTC, TimeZoneOffset em ticks);
+  NSData/<guid>_NeuroSoft.EEGPlugIn.EEGCheckupData.<n>: objetos .NET serializados (BinaryFormatter, MS-NRBF), vários fluxos em sequência:
+   o 1º tem a montagem de registro (registrationMontage: eletrodo ativo e passivo de cada canal), o CurveSet traz os eventos (points: tempo em s, tipo, nome, frequência do foto),
+   e um DBStreamCurve por canal (Properties.Text = nome, frequency, dataLength, type 6 = EEG, 1 = poligráfico);
+  NSData/<guid>_NeuroSoft.EEGPlugIn.DBStreamCurve.<id>.nscurve: o sinal de um canal, float32 little-endian em volts.
+ No exemplo (Neuron-Spectrum, software 2.0.26.1, 500 Hz) cada canal da esquerda e Fz/Pz foi gravado contra A1, os da direita, Cz, Fpz e Oz contra A2,
+ e o canal "A1" é A1 - A2. Com ele o leitor passa todos para a média das orelhas ((A1+A2)/2) e cria A1 e A2: bipolares e ipsilaterais ficam exatos.
+ Escala (volts), sinal e referências conferidos contra o EDF exportado pelo próprio software da Neurosoft do mesmo exame (r 0,998, sem defasagem). */
+const NS_TICK0=621355968000000000n,tu=new TextDecoder();
+/* data/hora .NET (64 bits: ticks de 100 ns desde 0001 + 2 bits de tipo) -> ms em "hora de parede" (componentes locais) */
+function nsWall(v){if(v==null)return null;const t=BigInt.asUintN(64,BigInt(v))&0x3fffffffffffffffn;if(t<NS_TICK0)return null;const u=new Date(Number((t-NS_TICK0)/10000n));
+ return new Date(u.getUTCFullYear(),u.getUTCMonth(),u.getUTCDate(),u.getUTCHours(),u.getUTCMinutes(),u.getUTCSeconds(),u.getUTCMilliseconds()).getTime()}
+/* zip com Zip64; descompacta só as entradas pedidas, com o DecompressionStream do próprio navegador */
+async function nsUnzip(buf,want){const u8=new Uint8Array(buf),dv=new DataView(buf),out={},u64=o=>dv.getUint32(o,true)+dv.getUint32(o+4,true)*2**32;
+ let e=-1;for(let i=u8.length-22;i>=Math.max(0,u8.length-65557);i--)if(dv.getUint32(i,true)===0x06054b50){e=i;break}
+ if(e<0)throw new Error('o .nspack não é um zip válido');
+ let n=dv.getUint16(e+10,true),cd=dv.getUint32(e+16,true);
+ if((n===0xffff||cd===0xffffffff)&&e>=20&&dv.getUint32(e-20,true)===0x07064b50){const z=u64(e-12);if(dv.getUint32(z,true)===0x06064b50){n=u64(z+32);cd=u64(z+48)}}
+ let p=cd;for(let k=0;k<n&&p+46<=u8.length&&dv.getUint32(p,true)===0x02014b50;k++){
+  const fl=dv.getUint16(p+8,true),meth=dv.getUint16(p+10,true),nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true);
+  let cs=dv.getUint32(p+20,true),us=dv.getUint32(p+24,true),lo=dv.getUint32(p+42,true);const name=(fl&0x800?tu:td).decode(u8.subarray(p+46,p+46+nl));
+  for(let x=p+46+nl;x+4<=p+46+nl+xl;){const id=dv.getUint16(x,true),sz=dv.getUint16(x+2,true);if(id===1){let q=x+4;if(us===0xffffffff){us=u64(q);q+=8}if(cs===0xffffffff){cs=u64(q);q+=8}if(lo===0xffffffff){lo=u64(q)}}x+=4+sz}
+  p+=46+nl+xl+cl;if(!want(name))continue;
+  if(dv.getUint32(lo,true)!==0x04034b50)throw new Error(`entrada ${name} do .nspack danificada`);
+  const d0=lo+30+dv.getUint16(lo+26,true)+dv.getUint16(lo+28,true),raw=u8.subarray(d0,d0+cs);
+  if(meth===0)out[name]=raw;
+  else if(meth===8){if(typeof DecompressionStream==='undefined')throw new Error('este navegador não descompacta zip: atualize-o para abrir o .nspack');
+   out[name]=new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())}
+  else throw new Error(`compressão ${meth} do .nspack não suportada`)}
+ return out}
+/* MS-NRBF (BinaryFormatter do .NET): lê todos os fluxos em sequência e devolve a raiz de cada um, com as referências resolvidas */
+function nrbfAll(u8){const dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength),roots=[];let p=0;
+ const i4=()=>{const v=dv.getInt32(p,true);p+=4;return v},lps=()=>{let n=0,s=0,b;do{b=u8[p++];n|=(b&127)<<s;s+=7}while(b&128&&s<35);const t=tu.decode(u8.subarray(p,p+n));p+=n;return t};
+ function prim(t){let v;switch(t){case 1:return u8[p++]!==0;case 2:return u8[p++];case 10:v=dv.getInt8(p);p++;return v;
+  case 3:{const b=u8[p],n=b<0x80?1:b<0xe0?2:b<0xf0?3:4;v=tu.decode(u8.subarray(p,p+n));p+=n;return v}
+  case 5:case 18:return lps();case 6:v=dv.getFloat64(p,true);p+=8;return v;case 7:v=dv.getInt16(p,true);p+=2;return v;case 8:return i4();
+  case 9:case 12:case 13:v=dv.getBigInt64(p,true);p+=8;return v;case 16:v=dv.getBigUint64(p,true);p+=8;return v;
+  case 11:v=dv.getFloat32(p,true);p+=4;return v;case 14:v=dv.getUint16(p,true);p+=2;return v;case 15:v=dv.getUint32(p,true);p+=4;return v;case 17:return null;
+  default:throw new Error('NRBF: tipo primitivo '+t)}}
+ while(p<u8.length&&u8[p]===0){const objs=new Map(),meta=new Map(),R=[];let nulls=0;p++;const root=i4();p+=12;
+  const add=bt=>bt===0||bt===7?u8[p++]:bt===3?lps():bt===4?(lps(),i4()):null;
+  const vals=m=>{const o={$:m.name};m.names.forEach((k,i)=>{o[k]=m.bt&&m.bt[i]===0?prim(m.add[i]):val()});return o};
+  const cls=(t)=>{const id=i4(),name=lps(),n=i4(),names=[];for(let i=0;i<n;i++)names.push(lps());let bt=null,ad=null;
+   if(t===4||t===5){bt=[...u8.subarray(p,p+n)];p+=n;ad=bt.map(add)}if(t===3||t===5)i4();const m={name,names,bt,add:ad};meta.set(id,m);const o=vals(m);objs.set(id,o);return o};
+  const val=()=>{if(nulls>0){nulls--;return null}return rec()};
+  function rec(){const t=u8[p++];switch(t){
+   case 1:{const id=i4(),o=vals(meta.get(i4()));objs.set(id,o);return o}
+   case 2:case 3:case 4:case 5:return cls(t);
+   case 6:{const id=i4(),s=lps();objs.set(id,s);return s}
+   case 7:{const id=i4(),at=u8[p++],rk=i4();let n=1;for(let i=0;i<rk;i++)n*=i4();if(at>=3&&at<=5)p+=4*rk;const bt=u8[p++],ad=add(bt),a=[];
+    for(let i=0;i<n;i++)a.push(bt===0?prim(ad):val());objs.set(id,a);return a}
+   case 8:return prim(u8[p++]);
+   case 9:{const r={'#':i4()};R.push(r);return r}
+   case 10:return null;
+   case 12:i4();lps();return rec();
+   case 13:nulls=u8[p++]-1;return null;case 14:nulls=i4()-1;return null;
+   case 15:{const id=i4(),n=i4(),pt=u8[p++],a=[];for(let i=0;i<n;i++)a.push(prim(pt));objs.set(id,a);return a}
+   case 16:case 17:{const id=i4(),n=i4(),a=[];for(let i=0;i<n;i++)a.push(val());objs.set(id,a);return a}
+   case 11:return undefined;
+   default:throw new Error('NRBF: registro '+t)}}
+  for(let g=0;p<u8.length;g++){if(u8[p]===11){p++;break}rec();if(g>5e6)throw new Error('NRBF: fluxo sem fim')}
+  /* troca as referências ({'#':id}) pelos objetos */
+  const fix=x=>x&&typeof x==='object'&&'#'in x&&Object.keys(x).length===1?objs.get(x['#']):x;
+  for(const o of objs.values())if(o&&typeof o==='object')for(const k of Object.keys(o))o[k]=fix(o[k]);
+  roots.push(objs.get(root))}
+ return roots}
+/* SQLite só leitura: linhas de uma tabela (árvore B de tabela, com páginas de overflow) */
+function sqlRows(u8,table){const dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
+ if(u8.length<100||td.decode(u8.subarray(0,15))!=='SQLite format 3')throw new Error('Neurosoft.DB não é SQLite');
+ const ps=dv.getUint16(16)===1?65536:dv.getUint16(16),us=ps-u8[20];
+ const vi=o=>{let v=0;for(let i=0;i<9;i++){const b=u8[o+i];if(i===8){v=v*256+b;return [v,o+9]}v=v*128+(b&127);if(!(b&128))return [v,o+i+1]}};
+ function rows(root){const out=[];const walk=(pg,d)=>{if(d>40||pg<1)return;const b=(pg-1)*ps,h=pg===1?b+100:b,ty=u8[h],n=dv.getUint16(h+3);
+   if(ty===5){for(let i=0;i<n;i++)walk(dv.getUint32(b+dv.getUint16(h+12+2*i)),d+1);walk(dv.getUint32(h+8),d+1);return}
+   if(ty!==13)return;
+   for(let i=0;i<n;i++){let o=b+dv.getUint16(h+8+2*i),P,id;[P,o]=vi(o);[id,o]=vi(o);const X=us-35,M=((us-12)*32/255|0)-23;
+    let pay;if(P<=X)pay=u8.subarray(o,o+P);else{let K=M+((P-M)%(us-4));if(K>X)K=M;pay=new Uint8Array(P);pay.set(u8.subarray(o,o+K));let got=K,nx=dv.getUint32(o+K);
+     while(got<P&&nx>0){const q=(nx-1)*ps,m=Math.min(us-4,P-got);pay.set(u8.subarray(q+4,q+4+m),got);got+=m;nx=dv.getUint32(q)}}
+    const pv=new DataView(pay.buffer,pay.byteOffset,pay.byteLength),vp=o=>{let v=0;for(let i=0;i<9;i++){const b=pay[o+i];if(i===8)return [v*256+b,o+9];v=v*128+(b&127);if(!(b&128))return [v,o+i+1]}};
+    let [hs,q]=vp(0),c=hs;const r=[];
+    while(q<hs){let st;[st,q]=vp(q);let v=null,L=0;
+     if(st>=1&&st<=6){L=[0,1,2,3,4,6,8][st];v=0;for(let j=0;j<L;j++)v=v*256+pay[c+j];if(pay[c]&128)v-=2**(8*L)}
+     else if(st===7){L=8;v=pv.getFloat64(c)}else if(st===8)v=0;else if(st===9)v=1;
+     else if(st>=12){L=(st-12)>>1;v=st&1?tu.decode(pay.subarray(c,c+L)):pay.slice(c,c+L)}
+     r.push(v);c+=L}
+    r.rowid=id;out.push(r)}};walk(root,0);return out}
+ const m=rows(1).find(r=>r[0]==='table'&&String(r[1]).toLowerCase()===table.toLowerCase());if(!m)return [];
+ const body=/\(([\s\S]*)\)/.exec(m[4]||'');if(!body)return [];let dep=0,cur='';const cols=[];
+ for(const ch of body[1]){if(ch==='(')dep++;if(ch===')')dep--;if(ch===','&&!dep){cols.push(cur);cur=''}else cur+=ch}cols.push(cur);
+ const names=cols.map(s=>s.trim()).filter(s=>!/^(constraint|primary|unique|foreign|check)\b/i.test(s)).map(s=>s.split(/\s+/)[0].replace(/["`[\]]/g,''));
+ return rows(m[3]).map(r=>{const o={};names.forEach((k,i)=>{o[k]=r[i]??null});if(/^id$/i.test(names[0])&&o[names[0]]==null)o[names[0]]=r.rowid;return o})}
+/* tipos de ponto do CurveSet (conferidos no exemplo): 998 início de teste funcional (nome), 999 fim de teste, 4 início do estímulo (com frequência), 1 fim do estímulo,
+ 1009 impedância, 15001/15002 iniciar/parar registro, 15004-15010 ajustes de tela, 10001 cada flash, 13001 cada batimento (sem nome) */
+function nsEvents(pts){const ann=[],seen=new Set();
+ for(const q of pts||[]){if(!q||typeof q!=='object'||typeof q.time!=='number')continue;const ty=q.type&&q.type.value__,nm=(q.name||'').trim();let text='';
+  if(ty===4){const f=+q.stimulationFrequency;text=/flash|foto|photo|luz/i.test(nm)&&f>0?`Foto ${+f.toFixed(2)} Hz`:nm}
+  else if(ty!==1&&!(ty>=15000&&ty<16000))text=nm;
+  if(ty===1009&&q.time<=0)continue;/* impedância medida antes de começar a gravar */
+  const fim=ty===999&&/^Final do teste '(.+)'$/.exec(nm);if(fim)text='Fim: '+fim[1];
+  if(!text)continue;const k=text+'|'+Math.round(q.time);if(seen.has(k))continue;seen.add(k);ann.push({t:Math.max(0,q.time),text,ty})}
+ /* o fim de um teste que coincide com o início do seguinte só repete a marca */
+ return ann.filter(a=>!(a.ty===999&&ann.some(b=>b.ty===998&&Math.abs(b.t-a.t)<1))).map(({t,text})=>({t,text}))}
+function parseNeurosoft(ent){
+ const names=Object.keys(ent),base=n=>n.replace(/^.*[\\/]/,''),warn=[];
+ const dk=names.filter(n=>/_NeuroSoft\.EEGPlugIn\.EEGCheckupData\.\d+$/i.test(base(n))).sort();
+ if(!dk.length)throw new Error('o .nspack não tem exame de EEG (EEGCheckupData)');
+ const guid=base(dk[0]).split('_')[0],gs=new Set(dk.map(n=>base(n).split('_')[0]));if(gs.size>1)warn.push(`o arquivo tem ${gs.size} exames: aberto o primeiro`);
+ const mine=n=>base(n).startsWith(guid+'_'),byKey=k=>names.find(n=>mine(n)&&base(n)===guid+'_'+k);
+ const roots=nrbfAll(ent[dk[0]]),data=roots.find(r=>r&&/EEGCheckupData$/.test(r.$))||roots[0];
+ /* CurveSet e DBStreamCurve vêm logo depois, no mesmo arquivo; se estiverem separados (SeparateItems True), em entradas próprias */
+ const more=k=>{const n=byKey(k);return n?nrbfAll(ent[n]):[]};
+ let set=roots.find(r=>r&&/\.CurveSet$/.test(r.$));if(!set&&typeof data.eegCurves==='string')set=more(data.eegCurves).find(r=>r&&/\.CurveSet$/.test(r.$));
+ if(!set)throw new Error('o .nspack não tem a lista de canais (CurveSet)');
+ const curves=[];for(const k of String(set.ItemNames||'').split(';').filter(Boolean)){const id=+k.split('.').pop();
+  let c=roots.find(r=>r&&/StreamCurve$/.test(r.$)&&r.id===id);if(!c)c=more(k).find(r=>r&&/StreamCurve$/.test(r.$));if(c)curves.push({k,c})}
+ /* montagem de registro: eletrodo passivo de cada eletrodo ativo */
+ const pas={};for(const L of (data.registrationMontage&&data.registrationMontage.links&&data.registrationMontage.links.ListItems)||[]){const a=L&&L.activeElectrod&&L.activeElectrod.name,b=L&&L.passiveElectrod&&L.passiveElectrod.name;if(a&&b&&!(a.toUpperCase() in pas))pas[a.toUpperCase()]=b.toUpperCase()}
+ /* nome dado ao canal poligráfico nas montagens (ex.: E1 -> ECG, campo newName) */
+ const alias={},seen=new Set(),walk=(o,d)=>{if(!o||typeof o!=='object'||seen.has(o)||d>30)return;seen.add(o);
+  if(o.polyChannel&&typeof o.polyChannel.name==='string'&&typeof o.newName==='string'&&o.newName.trim()&&!(o.polyChannel.name.toUpperCase() in alias))alias[o.polyChannel.name.toUpperCase()]=o.newName.trim();
+  for(const k in o)walk(o[k],d+1)};walk(data,0);
+ const ch=[],flat=[];let fs=0,N=0;
+ for(const {k,c} of curves){const ty=c.type&&c.type.value__,lab=(c.Properties&&c.Properties.Text||'').trim();if(!lab||(ty!==6&&ty!==1))continue;
+  const n=byKey(k+'.nscurve');if(!n){warn.push(`sem o sinal de ${lab}`);continue}const raw=ent[n],len=Math.min(c.dataLength!=null?Number(c.dataLength):Infinity,raw.length>>2);
+  if(c.units&&c.units.value__!==1)warn.push(`unidade ${c.units.value__} em ${lab}`);
+  const dv=new DataView(raw.buffer,raw.byteOffset,raw.byteLength),d=new Float32Array(len);let lo=Infinity,hi=-Infinity;
+  for(let i=0;i<len;i++){const v=dv.getFloat32(4*i,true)*1e6;d[i]=v;if(v<lo)lo=v;if(v>hi)hi=v}
+  if(!(hi-lo>=5)){if(ty===6)flat.push(lab);continue}
+  if(!fs)fs=c.frequency;if(c.frequency!==fs){warn.push(`${lab} com outra amostragem: ignorado`);continue}
+  ch.push({label:ty===1&&alias[lab.toUpperCase()]||lab,eeg:ty===6,ref:pas[lab.toUpperCase()]||'',unit:'µV',fs,data:d});N=Math.max(N,len)}
+ if(!ch.length)throw new Error('o .nspack não tem canais de EEG com sinal');
+ /* referência: canais contra A1 e contra A2 + o canal A1 (= A1 - A2) -> todos contra a média das orelhas, com A1 e A2 próprios */
+ const E=ch.filter(c=>c.eeg),refs=new Set(E.filter(c=>!/^A[12]$/i.test(c.label)).map(c=>c.ref)),ear=E.find(c=>/^A[12]$/i.test(c.label)&&/^A[12]$/.test(c.ref)&&c.ref!==c.label.toUpperCase());
+ let reref='';
+ if(refs.size===2&&refs.has('A1')&&refs.has('A2')&&ear){const s=ear.label.toUpperCase()==='A1'?1:-1,D=ear.data.slice(),h=D.map(v=>v*s/2);/* h = (A1-A2)/2 */
+  for(const c of E){if(c===ear)continue;const x=c.data;if(c.ref==='A1')for(let i=0;i<x.length;i++)x[i]+=h[i];else for(let i=0;i<x.length;i++)x[i]-=h[i]}
+  ear.label='A1';ear.data=h;ch.splice(ch.indexOf(ear)+1,0,{label:'A2',eeg:true,unit:'µV',fs,data:h.map(v=>-v)});reref='A1+A2'}
+ else if(refs.size>1)warn.push('canais gravados contra referências diferentes ('+[...refs].join(', ')+'): derivações entre elas podem sair erradas');
+ for(const c of ch)if(c.data.length<N){const d=new Float32Array(N);d.set(c.data);c.data=d}
+ /* eventos e hora: "Iniciar registro" (15001) traz a hora do PC; reinícios depois de "Parar registro" (15002) viram pausas */
+ const pts=(set.points&&set.points.ListItems)||[],ann=nsEvents(pts),bt=[];
+ for(const q of pts){if(!q||!q.type||q.type.value__!==15001||typeof q.time!=='number')continue;const w=nsWall(q.systemTime);if(w==null)continue;
+  if(!bt.length){bt.push([q.time,w]);continue}const pr=bt[bt.length-1],exp=pr[1]+(q.time-pr[0])*1000,gap=(w-exp)/1000;if(gap>1.5){bt.push([q.time,w]);ann.push({t:q.time,text:`Pausa ${Math.round(gap)} s`})}}
+ /* banco: paciente e data do exame (ExamDate é UTC; TimeZoneOffset em ticks de 100 ns) */
+ let pt={},ex={};const db=names.find(n=>/(^|[\\/])Neurosoft\.DB$/i.test(n));
+ if(db){try{const P=sqlRows(ent[db],'Patients').filter(r=>!r.Trashbin),X=sqlRows(ent[db],'Exams').filter(r=>!r.Trashbin);ex=X[0]||{};pt=P.find(r=>r.Id===ex.PatientId)||P[0]||{}}catch(e){warn.push('não consegui ler o Neurosoft.DB')}}
+ else warn.push('sem o Neurosoft.DB: sem nome do paciente');
+ if(!bt.length){const m=/^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d):(\d\d)/.exec(ex.ExamDate||'');
+  bt.push([0,m?Date.UTC(+m[1],m[2]-1,+m[3],+m[4],+m[5],+m[6])+(+ex.TimeZoneOffset||0)/1e4:0]);
+  if(m){const u=new Date(bt[0][1]);bt[0][1]=new Date(u.getUTCFullYear(),u.getUTCMonth(),u.getUTCDate(),u.getUTCHours(),u.getUTCMinutes(),u.getUTCSeconds()).getTime()}}
+ const clock=t=>{let lo=0,hi=bt.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(bt[m][0]<=t)lo=m;else hi=m-1}return new Date(bt[lo][1]+(t-bt[lo][0])*1000)};
+ const bd=/^(\d{4})-(\d\d)-(\d\d)/.exec(pt.Birthday||''),name=[pt.LastName,pt.FirstName,pt.MiddleName].map(s=>(s||'').trim()).filter(Boolean).join(' ');
+ return {name,start:new Date(bt[0][1]),dur:N/fs,signals:ch.map(({label,unit,fs,data})=>({label,unit,fs,data})),ann:ann.sort((a,b)=>a.t-b.t),src:'Neurosoft',clock,warn:warn.join('; '),reref,flat,
+  note:flat.length?'Sem sinal (eletrodo não ligado), fora da tela: '+flat.map(l=>pretty(canon(l))).join(', '):'',
+  hsex:pt.Sex===1?'Masculino':pt.Sex===2?'Feminino':'',hbirth:bd?`${bd[3]}/${bd[2]}/${bd[1]}`:''}
+}
+/* entradas úteis do .nspack (o resto: configurações, laudo, miniaturas, vídeo) */
+const nsWant=n=>/(^|[\\/])Neurosoft\.DB$/i.test(n)||/_NeuroSoft\.EEGPlugIn\.(EEGCheckupData\.\d+|DBStreamCurve\.\d+(\.nscurve)?)$/i.test(n)||/_NeuroSoft\.Curves\.CurveSet\.\d+$/i.test(n);
+async function readNSPack(buf){return parseNeurosoft(await nsUnzip(buf,nsWant))}
+
 function nmPair(l){const [a,b]=l.trim().split('-').map(x=>(x||'').trim().toUpperCase()),R=/^(RF|ABS|REF)$/;
  if(R.test(b))return [canon(a)];if(R.test(a))return [canon(b)];if(/^(CAR|MED|AVG|LAR)$/.test(b))return [canon(a),'AVG'];return [canon(a),canon(b)]}
 function parseMontDAT(buf){const u8=new Uint8Array(buf),dv=new DataView(buf),out=[];let p=4;
@@ -1242,7 +1404,7 @@ function qeeg(rec,opt={}){
  for(let k=1;k<K;k++){const f=k*df;if(f<6||f>13)continue;let s=0;for(const i of post)s+=A[i][k];if(s>pv){pv=s;pk=f}}
  return {n,rej,mode,abs,rel,chs,peak:pk,ref:ears?'A1+A2':'sem A1/A2'}
 }
-if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,parseICelera,isICelera,readMDB,parseNatus,isNatus,parseEMSA,isEMSA,emHOR,emLBK,parseMeditron,isMeditron,parseNK,isNK,nkLOG,nkPNT,nk21E,nxERD,nxENT,nxSTC,nxSNC,nxETC,isBW,parseBW,fotoTrains,fotoHz,xmlText,readEvt,readFas,buildMontage,derive,applyFilters,canon};return}
+if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,parseICelera,isICelera,readMDB,parseNatus,isNatus,parseEMSA,isEMSA,emHOR,emLBK,parseMeditron,isMeditron,parseNK,isNK,nkLOG,nkPNT,nk21E,nsUnzip,nrbfAll,sqlRows,nsWall,nsEvents,parseNeurosoft,readNSPack,nsWant,nxERD,nxENT,nxSTC,nxSNC,nxETC,isBW,parseBW,fotoTrains,fotoHz,xmlText,readEvt,readFas,buildMontage,derive,applyFilters,canon};return}
 /* ===== DEMO sintético ===== */
 function demo(){
  const fs=256,T=120,N=fs*T,names='FP1 FP2 F7 F3 FZ F4 F8 T3 C3 CZ C4 T4 T5 P3 PZ P4 T6 O1 O2 A1 A2'.split(' ');
@@ -1349,14 +1511,14 @@ async function openFiles(list,pick){const fs=[...list];if(!fs.length)return;
  /* window.eegNative only exists in the optional desktop wrapper (Electron) of the original reader, github.com/marcelouftm-hash/one-global-eeg-reader; on the web it is undefined and these branches are skipped. */
  if(window.eegNative&&!pick){const e0=fs.find(f=>/\.(ex\d|eeg)$/i.test(f.name));if(e0&&!fs.some(f=>/\.(evt|evxml)$/i.test(f.name))){try{for(const s of await window.eegNative.siblings(e0))fs.push(new File([s.data],s.name))}catch(err){}}}
  const nxStem=f=>f.name.replace(/\.[^.]+$/,'').replace(/_\d+$/,'').toLowerCase(),nxm=[...new Map(fs.filter(f=>/\.erd$/i.test(f.name)).map(f=>[nxStem(f),f])).values()];
- const base=f=>f.name.replace(/\.[^.]+$/,'').toLowerCase(),exs=nxm.length?[]:fs.filter(f=>/\.(ex\d|eeg)$/i.test(f.name)&&f.size>1000),ices=[],mdts=fs.filter(f=>/\.mdt$/i.test(f.name)&&f.size>MD_DIR);
- if(!exs.length&&!nxm.length&&!mdts.length)for(const f of fs.filter(f=>/\.dat$/i.test(f.name)&&f.size>IC_CH0+IC_CW))if(isICelera(new Uint8Array(await f.slice(0,IC_CH0+IC_CW).arrayBuffer())))ices.push(f);
- const ems=[];if(!exs.length&&!nxm.length&&!mdts.length&&!ices.length)for(const f of fs.filter(f=>/\.plg$/i.test(f.name)&&f.size>=1024))if(isEMSA(new Uint8Array(await f.slice(0,1024).arrayBuffer())))ems.push(f);
- const cand=exs.length?exs:nxm.length?nxm:mdts.length?mdts:ices.length?ices:ems;
+ const base=f=>f.name.replace(/\.[^.]+$/,'').toLowerCase(),exs=nxm.length?[]:fs.filter(f=>/\.(ex\d|eeg)$/i.test(f.name)&&f.size>1000),ices=[],mdts=fs.filter(f=>/\.mdt$/i.test(f.name)&&f.size>MD_DIR),nsps=fs.filter(f=>/\.nspack$/i.test(f.name)&&f.size>22),nsd=!nsps.length&&fs.some(f=>/_NeuroSoft\.EEGPlugIn\.EEGCheckupData\.\d+$/i.test(f.name));
+ if(!exs.length&&!nxm.length&&!mdts.length&&!nsps.length&&!nsd)for(const f of fs.filter(f=>/\.dat$/i.test(f.name)&&f.size>IC_CH0+IC_CW))if(isICelera(new Uint8Array(await f.slice(0,IC_CH0+IC_CW).arrayBuffer())))ices.push(f);
+ const ems=[];if(!exs.length&&!nxm.length&&!mdts.length&&!nsps.length&&!nsd&&!ices.length)for(const f of fs.filter(f=>/\.plg$/i.test(f.name)&&f.size>=1024))if(isEMSA(new Uint8Array(await f.slice(0,1024).arrayBuffer())))ems.push(f);
+ const cand=exs.length?exs:nxm.length?nxm:mdts.length?mdts:nsps.length?nsps:ices.length?ices:ems;
  if(!pick&&cand.length>1){const box=$('empty');box.hidden=false;box.querySelector('.card').innerHTML='<h2>Escolha o exame</h2><p>Esta pasta tem '+cand.length+' exames.</p><div id="exlist" class="row" style="flex-direction:column;align-items:stretch"></div>';
-  cand.sort((a,b)=>a.name.localeCompare(b.name)).forEach((f,i)=>{const b=document.createElement('button');b.textContent=(isAnon()?'Exame '+(i+1):f.name.replace(/(_\d+)?\.(ex\d|eeg|dat|erd|plg|mdt)$/i,''))+'  ·  '+(f.size/1e6).toFixed(1)+' MB';b.style.textAlign='left';b.onclick=()=>openFiles(fs,f);$('exlist').append(b)});$('meta').textContent='Pasta com vários exames';return}
- const ex=exs.length?pick||exs[0]:null,nx=!ex&&nxm.length?pick||nxm[0]:null,md=!ex&&!nx&&mdts.length?pick||mdts[0]:null,ice=!ex&&!nx&&!md&&ices.length?pick||ices[0]:null,em=!ex&&!ice&&!nx&&!md&&ems.length?pick||ems[0]:null;
- if(!ex&&!ice&&!nx&&!md&&!em&&!fs.some(f=>/\.(edf|bdf|rec)$/i.test(f.name))){$('meta').textContent='Não achei .EX0, .EEG (BW ou Nihon Kohden), .DAT do iCelera, .ERD do Natus, .PLG da EMSA, .MDT da Meditron nem .EDF. Recebi: '+fs.slice(0,8).map(f=>f.name).join(', ')+(fs.length>8?'…':'');return}
+  cand.sort((a,b)=>a.name.localeCompare(b.name)).forEach((f,i)=>{const b=document.createElement('button');b.textContent=(isAnon()?'Exame '+(i+1):f.name.replace(/(_\d+)?\.(ex\d|eeg|dat|erd|plg|mdt|nspack)$/i,''))+'  ·  '+(f.size/1e6).toFixed(1)+' MB';b.style.textAlign='left';b.onclick=()=>openFiles(fs,f);$('exlist').append(b)});$('meta').textContent='Pasta com vários exames';return}
+ const ex=exs.length?pick||exs[0]:null,nx=!ex&&nxm.length?pick||nxm[0]:null,md=!ex&&!nx&&mdts.length?pick||mdts[0]:null,ns=!ex&&!nx&&!md&&nsps.length?pick||nsps[0]:null,ice=!ex&&!nx&&!md&&!ns&&!nsd&&ices.length?pick||ices[0]:null,em=!ex&&!ice&&!nx&&!md&&!ns&&!nsd&&ems.length?pick||ems[0]:null;
+ if(!ex&&!ice&&!nx&&!md&&!ns&&!nsd&&!em&&!fs.some(f=>/\.(edf|bdf|rec)$/i.test(f.name))){$('meta').textContent='Não achei .EX0, .EEG (BW ou Nihon Kohden), .DAT do iCelera, .ERD do Natus, .PLG da EMSA, .MDT da Meditron, .NSPACK da Neurosoft nem .EDF. Recebi: '+fs.slice(0,8).map(f=>f.name).join(', ')+(fs.length>8?'…':'');return}
  try{let r,nm,xml='';
   if(ex&&/\.eeg$/i.test(ex.name)&&isNK(new Uint8Array(await ex.slice(0,0x1800).arrayBuffer()))){const b=base(ex),side=re=>fs.find(f=>base(f)===b&&re.test(f.name))||(exs.length===1&&fs.filter(f=>re.test(f.name)).length===1?fs.find(f=>re.test(f.name)):null),e2=side(/\.21e$/i),lg=side(/\.log$/i),pn=side(/\.pnt$/i);
    r=parseNK(await ex.arrayBuffer(),{e21:e2?td.decode(new Uint8Array(await e2.arrayBuffer())):'',log:lg?await lg.arrayBuffer():null,pnt:pn?await pn.arrayBuffer():null});nm=ex.name;if(r.note){const n=r.note;setTimeout(()=>flash(n,6000),400)}}
@@ -1370,6 +1532,8 @@ async function openFiles(list,pick){const fs=[...list];if(!fs.length)return;
   else if(ice){const b=base(ice),md=fs.find(f=>/\.mdb$/i.test(f.name)&&base(f)===b)||(ices.length===1&&fs.filter(f=>/\.mdb$/i.test(f.name)).length===1?fs.find(f=>/\.mdb$/i.test(f.name)):null);
    r=parseICelera(await ice.arrayBuffer(),{mdb:md&&await md.arrayBuffer()});nm=ice.name;if(r.note){const n=r.note;setTimeout(()=>flash(n,6000),400)}}
   else if(md){r=parseMeditron(await md.arrayBuffer());nm=md.name}
+  else if(ns){$('meta').textContent='Descompactando o .nspack…';r=await readNSPack(await ns.arrayBuffer());nm=ns.name;if(r.note){const n=r.note;setTimeout(()=>flash(n,6000),400)}}
+  else if(nsd){const ent={};for(const f of fs)if(nsWant(f.name))ent[f.name]=new Uint8Array(await f.arrayBuffer());r=parseNeurosoft(ent);nm='Neurosoft.DB';if(r.note){const n=r.note;setTimeout(()=>flash(n,6000),400)}}
   else if(nx){const st=nxStem(nx),of=f=>nxStem(f)===st,one=re=>fs.find(f=>of(f)&&re.test(f.name)),buf=async f=>f?await f.arrayBuffer():null,erd=[],etc={};
    for(const f of fs.filter(f=>of(f)&&/\.erd$/i.test(f.name)))erd.push({name:f.name,buf:await f.arrayBuffer()});
    for(const f of fs.filter(f=>of(f)&&/\.etc$/i.test(f.name)))etc[f.name.toLowerCase().replace(/\.etc$/,'')]=await f.arrayBuffer();
