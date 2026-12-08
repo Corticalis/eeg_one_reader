@@ -950,22 +950,28 @@ function readMDB(buf){
 /* ===== iCelera (WA Tecnologia) .DAT =====
  Cabeçalho ASCII de largura fixa + int16 LE em registros de 1 s (n amostras do canal 1, depois do canal 2...).
  Canais a partir do byte 411, 47 bytes cada: código(4) ref(4) amostras(4) rótulo(16) tipo(4) sigla(15).
+ Algumas gravações (versão "1.O") trazem bytes a mais antes do nº de registros e a tabela de canais começa depois (ex.: 422);
+ por isso o início dos canais é procurado e o nº de registros fica nos 8 bytes 16 antes dele.
  Escala: 0,055 µV por unidade, medida contra a impressão do próprio software (barra de 75 µV, r > 0,98 em 18 canais).
  O iCelera desenha o valor gravado positivo para cima; aqui o negativo fica para cima (convenção do EEG), então o sinal é invertido para o traçado ficar igual ao do iCelera. */
-const IC_UV=-0.055,IC_CH0=411,IC_CW=47;
-function isICelera(u8){if(u8.length<IC_CH0+IC_CW)return false;const h=td.decode(u8.subarray(0,IC_CH0+IC_CW));
- return /^WA TECNOLOGIA/.test(h)&&/^\s*-?\d+\s+-?\d+\s+\d+\s*$/.test(h.slice(IC_CH0,IC_CH0+12))}
+const IC_UV=-0.055,IC_CH0=411,IC_CW=47,IC_HEAD=1024;
+/* início da tabela de canais: primeiro deslocamento a partir de 411 com um registro de canal válido (e o seguinte também, se houver) */
+function icCh0(u8){const L=Math.min(u8.length,IC_HEAD),h=td.decode(u8.subarray(0,L));if(!/^WA TECNOLOGIA/.test(h))return -1;
+ const f=(o,re)=>re.test(h.slice(o,o+4)),ok=o=>o+28<=L&&f(o,/^-?\d+ *$/)&&f(o+4,/^-?\d+ *$/)&&f(o+8,/^\d+ *$/);
+ for(let o=IC_CH0;o<IC_CH0+128&&o+IC_CW<=L;o++)if(ok(o)&&(o+IC_CW+28>L||ok(o+IC_CW)||!/^-?\d/.test(h.slice(o+IC_CW,o+IC_CW+4))))return o;
+ return -1}
+function isICelera(u8){return u8.length>=IC_CH0+IC_CW&&icCh0(u8)>=0}
 function parseICelera(buf,x={}){
  const u8=new Uint8Array(buf),L=u8.length,s=(o,n)=>td.decode(u8.subarray(o,Math.min(L,o+n))).trim();
- if(!isICelera(u8))throw new Error('Arquivo .DAT não parece ser do iCelera');
- const ch=[];for(let o=IC_CH0;o+28<=L;o+=IC_CW){const code=s(o,4),ref=s(o+4,4),n=s(o+8,4);
+ const c0=icCh0(u8);if(c0<0)throw new Error('Arquivo .DAT não parece ser do iCelera');
+ const ch=[];for(let o=c0;o+28<=L;o+=IC_CW){const code=s(o,4),ref=s(o+4,4),n=s(o+8,4);
   if(!/^-?\d+$/.test(code)||!/^-?\d+$/.test(ref)||!/^\d+$/.test(n))break;ch.push({code:+code,n:+n,label:s(o+12,16),type:+s(o+28,4),sig:s(o+32,15)})}
  if(!ch.length)throw new Error('Não encontrei os canais no .DAT do iCelera');
- const rl=ch.reduce((a,c)=>a+c.n,0)*2,nr=parseInt(s(395,8))||0,warn=[];
- let h0=IC_CH0+ch.length*IC_CW-1;
+ const rl=ch.reduce((a,c)=>a+c.n,0)*2,nr=parseInt(s(c0-16,8))||0,warn=[];
+ let h0=c0+ch.length*IC_CW-1;
  const fit=Math.floor((L-h0)/rl),recs=nr>0?Math.min(nr,fit):fit;
  if(nr>fit)warn.push(`cabeçalho indica ${nr} s, arquivo tem ${fit} s`);
- if(s(16,8)!=='1.0')warn.push('versão '+s(16,8));
+ if(!/^1\.[0O]$/.test(s(16,8)))warn.push('versão '+s(16,8));
  if((L-h0)-recs*rl>4096)warn.push('sobra no fim do arquivo');
  const dv=new DataView(buf),sig=[];let off=0;
  for(const c of ch){const fs=c.n,d=new Float32Array(c.n*recs);
@@ -1587,7 +1593,7 @@ async function openFiles(list,pick){const fs=[...list];if(!fs.length)return;
  if(window.eegNative&&!pick){const e0=fs.find(f=>/\.(ex\d|eeg)$/i.test(f.name));if(e0&&!fs.some(f=>/\.(evt|evxml)$/i.test(f.name))){try{for(const s of await window.eegNative.siblings(e0))fs.push(new File([s.data],s.name))}catch(err){}}}
  const nxStem=f=>f.name.replace(/\.[^.]+$/,'').replace(/_\d+$/,'').toLowerCase(),nxm=[...new Map(fs.filter(f=>/\.erd$/i.test(f.name)).map(f=>[nxStem(f),f])).values()];
  const base=f=>f.name.replace(/\.[^.]+$/,'').toLowerCase(),exNum=f=>{const m=/\.ex(\d+)$/i.exec(f.name);return m?+m[1]:-1},exAll=fs.filter(f=>/\.(ex\d+|eeg)$/i.test(f.name)&&f.size>1000).sort((a,b)=>exNum(a)-exNum(b)),exs=nxm.length?[]:[...exAll.reduce((m,f)=>{const k=exNum(f)<0?'\0'+f.name:base(f);if(!m.has(k))m.set(k,f);return m},new Map()).values()],ices=[],mdts=fs.filter(f=>/\.mdt$/i.test(f.name)&&f.size>MD_DIR),nsps=fs.filter(f=>/\.nspack$/i.test(f.name)&&f.size>22),nsd=!nsps.length&&fs.some(f=>/_NeuroSoft\.EEGPlugIn\.EEGCheckupData\.\d+$/i.test(f.name));
- if(!exs.length&&!nxm.length&&!mdts.length&&!nsps.length&&!nsd)for(const f of fs.filter(f=>/\.dat$/i.test(f.name)&&f.size>IC_CH0+IC_CW))if(isICelera(new Uint8Array(await f.slice(0,IC_CH0+IC_CW).arrayBuffer())))ices.push(f);
+ if(!exs.length&&!nxm.length&&!mdts.length&&!nsps.length&&!nsd)for(const f of fs.filter(f=>/\.dat$/i.test(f.name)&&f.size>IC_CH0+IC_CW))if(isICelera(new Uint8Array(await f.slice(0,IC_HEAD).arrayBuffer())))ices.push(f);
  const ems=[];if(!exs.length&&!nxm.length&&!mdts.length&&!nsps.length&&!nsd&&!ices.length)for(const f of fs.filter(f=>/\.plg$/i.test(f.name)&&f.size>=1024))if(isEMSA(new Uint8Array(await f.slice(0,1024).arrayBuffer())))ems.push(f);
  const cand=exs.length?exs:nxm.length?nxm:mdts.length?mdts:nsps.length?nsps:ices.length?ices:ems;
  if(!pick&&cand.length>1){pickExam(fs,cand);return}
