@@ -15,12 +15,12 @@ function loadCore() {
 }
 
 // Builds a fake iCelera file with the same fixed-width layout as the real format.
-function makeICelera({ labels = ['FP1', 'F7', 'CZ', 'Foto estímulo'], fs = 512, seconds = 3, records } = {}) {
+function makeICelera({ labels = ['FP1', 'F7', 'CZ', 'Foto estímulo'], fs = 512, seconds = 3, records, version = '1.0', extra = '' } = {}) {
   const pad = (v, n) => String(v).padEnd(n, ' ').slice(0, n);
-  let h = pad('WA TECNOLOGIA - 1.0', 50) + pad('TEST PATIENT', 100) + pad('1', 6) + pad('40', 3) + pad('0', 2) + 'M'
+  let h = pad('WA TECNOLOGIA - ' + version, 50) + pad('TEST PATIENT', 100) + pad('1', 6) + pad('40', 3) + pad('0', 2) + 'M'
     + pad('170', 5) + pad('70', 5) + '05/11/202610:05:12' + pad('', 2) + pad('CEL_EEG', 50) + pad('iCelera 120', 50)
-    + pad('77', 92) + 'A' + '01/02/1986' + pad(records ?? seconds, 8) + pad('0', 8);
-  assert.strictEqual(h.length, 411);
+    + pad('77', 92) + 'A' + '01/02/1986' + extra + pad(records ?? seconds, 8) + pad('0', 8);
+  assert.strictEqual(h.length, 411 + extra.length);
   labels.forEach((l, i) => {
     const photic = /foto/i.test(l);
     h += pad(i, 4) + pad('-1', 4) + pad(fs, 4) + pad(l, 16) + pad(photic ? '19' : '1', 4) + pad(photic ? 'FOTO_ESTIM' : 'EEG', 15);
@@ -169,4 +169,19 @@ test('without the .mdb, falls back to the header time and says so', () => {
   const r = core.parseICelera(makeICelera());
   assert.match(r.note, /\.mdb/);
   assert.strictEqual(r.start.toTimeString().slice(0, 8), '10:05:12');
+});
+
+// Some recordings (version "1.O") carry extra bytes before the record count, which pushes the channel table
+// past byte 411 (422 in a real exam). The parser must find the table instead of assuming a fixed offset.
+test('reads files whose channel table starts after byte 411', () => {
+  const extra = 'Q7#%&*()!@ ';
+  const buf = makeICelera({ version: '1.O', extra, seconds: 4 });
+  assert.ok(core.isICelera(new Uint8Array(buf)));
+  assert.ok(core.isICelera(new Uint8Array(buf).subarray(0, 1024)), 'detection works on the first 1024 bytes');
+  const r = core.parseICelera(buf);
+  assert.deepStrictEqual(r.signals.map((s) => s.label), ['FP1', 'F7', 'CZ', 'Foto estímulo']);
+  assert.strictEqual(r.dur, 4);
+  assert.strictEqual(r.warn, '');
+  assert.strictEqual(r.hbirth, '01/02/1986');
+  assert.ok(Math.abs(r.signals[2].data[3 * 512] - 303 * -0.055) < 1e-4);
 });

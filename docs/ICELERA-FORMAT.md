@@ -28,6 +28,13 @@ All header fields are fixed-width, space-padded Latin-1 text. Offsets are in byt
 | 395 | 8 | Number of 1-second records |
 | 411 | 47 × N | Channel records (see below) |
 
+Some recordings (seen with the signature `WA TECNOLOGIA - 1.O`, letter O) carry extra
+bytes right after the birth date, so the record count and the channel table move
+forward (in one real exam by 11 bytes: channels start at 422). The reader therefore
+looks for the first valid channel record from byte 411 on, and reads the record
+count from the 8 bytes that start 16 bytes before it. The data offset rule below
+uses that start instead of 411; in that exam it fits the file size exactly.
+
 Each channel record is 47 bytes: code (4), reference (4, `-1` = referential),
 samples per record (4), label (16), channel type code (4), type name (15, e.g. `EEG`,
 `FOTO_ESTIM`). The header ends one byte before the last channel record would
