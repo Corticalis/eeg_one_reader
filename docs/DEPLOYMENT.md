@@ -72,6 +72,16 @@ catch-all rule:
 | --- | --- | --- |
 | `/<*>` | `/404.html` | 404 (Rewrite) |
 
+In the JSON editor this is `"status": "404-200"`. Do not use `"404"`: that is
+**404 (Redirect)**, which sends the browser to `/404.html` and answers 200.
+
+```json
+[
+  { "source": "https://www.leitoreeg.app", "status": "301", "target": "https://leitoreeg.app" },
+  { "source": "/<*>", "status": "404-200", "target": "/404.html" }
+]
+```
+
 Existing files (`/`, `/robots.txt`, `/favicon.ico`) are still served normally.
 
 ## After publishing
