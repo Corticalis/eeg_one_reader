@@ -10,7 +10,7 @@ patient data ever leaves the user's device.
 
 ## What it does
 
-- Opens EEG exams from Neuromap/Neurotec (`.EX0`), BW/Neurovirtual (`.eeg`),
+- Opens EEG exams from Neuromap/Neurotec (`.EX0`…`.EXn` or the `.exp` export), BW/Neurovirtual (`.eeg`),
   iCelera (`.DAT`), Natus NeuroWorks/XLTEK (exam folder with `.erd`), EMSA
   (`.PLG` with `.HOR` and `.LBK`), Meditron (`.mdt`), Neurosoft (`.nspack`),
   Nihon Kohden (`.EEG` with `.21E`, `.LOG` and `.PNT`) and EDF,
