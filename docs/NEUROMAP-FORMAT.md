@@ -26,7 +26,19 @@ All segment files have the same layout:
   the block), 4 zero bytes, the ASCII text `001`, one byte, and 256 frames of 64 bytes.
 - Each frame holds 26 little-endian `int16` values (Fp1 Fp2 F3 F4 F7 F8 C3 C4 T3 T4 P3 P4 T5 T6
   O1 O2 Fz Cz Pz Oz A1 A2 CA1 CA2 CA3 DC) plus 12 bytes the reader does not use.
-- Scale: 500 / 8191 µV per count (carried over from the original reader; not yet checked against a Neuromap printout). Sampling rate: 256 Hz (from the block times).
+- Scale: 500 / 8191 µV per count. Sampling rate: 256 Hz (from the block times).
+
+### Checked against Neuromap's own exports
+
+For the sample exam, Neuromap also exported an EDF and a PDF printout:
+
+- The EDF declares the same scale (±250 µV over digital −4096…4095, that is 500 / 8191 µV per
+  count), 30 signals at 256 Hz and 1,820 one-second records. The 25 channels the reader shows
+  match the EDF sample by sample over the whole exam (largest difference 0.031 µV, half a count,
+  from the EDF's rounding; zero lag), so the segment order and joins are the same as Neuromap's.
+- Every PDF page header gives the elapsed signal time ("Página 00:16:09") next to the clock
+  time of its first second. All nine distinct pages map to the same clock time in the reader,
+  including pages after the pauses between segments.
 
 The block times are what tie the segments together. The reader sorts the segments by their
 first block, concatenates the signal, and marks every gap longer than 1.5 s as a "Pausa N s"
