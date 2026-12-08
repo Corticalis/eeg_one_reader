@@ -12,8 +12,9 @@
    there is more than one maintainer, a pull request needs an approval from a
    maintainer other than its author. Automated tools and AI assistants may open
    pull requests but must never merge them or enable auto-merge.
-4. **Documentation, commit messages and pull requests are written in US
-   English.** The app's user interface stays in Portuguese.
+4. **Documentation, code comments, commit messages and pull requests are
+   written in US English.** Only the app's user interface (the strings people
+   see on screen) stays in Brazilian Portuguese.
 5. **Never commit patient data.** No exam files, exported PDFs, or screenshots
    showing a real patient. Use the built-in synthetic example for screenshots.
 6. Follow the product rules in [docs/PRINCIPLES.md](docs/PRINCIPLES.md).
