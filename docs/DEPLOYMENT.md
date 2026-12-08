@@ -7,8 +7,9 @@ set up, because it removes all manual steps.
 
 1. In **AWS Amplify**, choose **Create new app > GitHub**, authorize access and
    pick this repository, branch `main`.
-2. Amplify detects `amplify.yml`. It publishes `app/index.html` and checks the
-   CSP hashes on every build.
+2. Amplify detects `amplify.yml`. It publishes `app/index.html` (plus the small
+   `404.html`, `robots.txt` and `favicon.ico`) and checks the CSP hashes on
+   every build.
 3. Amplify reads `customHttp.yml` from the repository root, so the security
    headers always match the deployed version. Remove any headers previously
    pasted in **Hosting > Custom headers**, so they do not conflict.
@@ -56,10 +57,29 @@ not be purchased.)
 Note: the whole `.app` top-level domain is on the browsers' HSTS preload list,
 so it only works over HTTPS. Nothing will load until the certificate is issued.
 
+## Not-found page (Rewrites and redirects)
+
+Unknown addresses must return the small `404.html`, not the app. Bots constantly
+probe paths such as `/.env`, `/wp-admin/install.php` and `/.git/HEAD`; when the
+catch-all rule pointed to `/index.html`, each of those 404s sent the whole app
+(about 415 KB compressed), which was about 60% of all bandwidth in the access
+logs of December 2026.
+
+In **Hosting > Rewrites and redirects**, keep the `www` → root rule and make the
+catch-all rule:
+
+| Source address | Target address | Type |
+| --- | --- | --- |
+| `/<*>` | `/404.html` | 404 (Rewrite) |
+
+Existing files (`/`, `/robots.txt`, `/favicon.ico`) are still served normally.
+
 ## After publishing
 
 - `https://leitoreeg.app` loads over HTTPS, `https://www.leitoreeg.app`
   redirects to it, and the app works (example, screen recording, PDF).
+- `https://leitoreeg.app/qualquer-coisa` shows the short "Página não encontrada"
+  page with status 404, and `/robots.txt` and `/favicon.ico` return 200.
 - https://securityheaders.com should grade the site A or A+.
 - The site is indexable (no `noindex`). Register it in Google Search Console to
   speed up indexing.

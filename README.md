@@ -45,6 +45,7 @@ rules every change must follow.
 | Path | Contents |
 | --- | --- |
 | `app/index.html` | The app (single file, source of truth) |
+| `app/404.html`, `app/robots.txt`, `app/favicon.ico` | Small static files served next to the app (not-found page, crawler rules, icon) |
 | `customHttp.yml` | Security headers, including the hash-based CSP |
 | `amplify.yml` | Build settings for a Git-connected AWS Amplify app |
 | `scripts/update-csp-hashes.py` | Recomputes CSP hashes after changing the app |
