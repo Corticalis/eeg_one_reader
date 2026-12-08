@@ -124,3 +124,52 @@ test('reads BW events (.evXML) and states (.stXML), including Latin-1 text', () 
   assert.deepStrictEqual(got, [[1, 'Olhos Fechados'], [1.5, 'H 5'], [2, 'Final da Hiperventilação']]);
   assert.strictEqual(C.xmlText(new TextEncoder().encode('Hiperventilação').buffer), 'Hiperventilação');
 });
+
+// Newer BW versions append the exam's events and states after the signal
+// blocks (MFC lists of "CEvento" records), so the file size is no longer a
+// whole number of blocks. The block count comes from the header.
+function withTail(buf, events, { fs = 256 } = {}) {
+  const dv0 = new DataView(buf), start = dv0.getFloat64(304, true);
+  const parts = [];
+  const u16 = (v) => { const b = Buffer.alloc(2); b.writeUInt16LE(v); parts.push(b); };
+  const u32 = (v) => { const b = Buffer.alloc(4); b.writeUInt32LE(v); parts.push(b); };
+  const f64 = (v) => { const b = Buffer.alloc(8); b.writeDoubleLE(v); parts.push(b); };
+  const str = (s) => { parts.push(Buffer.from([s.length])); parts.push(Buffer.from(s, 'latin1')); };
+  u16(events.length);
+  events.forEach(([text, sec, smp], i) => {
+    if (i === 0) { u16(0xffff); u16(0); u16(7); parts.push(Buffer.from('CEvento')); } else u16(0x8001);
+    str(text); u32(0); f64(start + sec / 86400); u16(0); u32(1); u32(sec); u16(smp); u16(0xff79);
+  });
+  // free text that sits between the lists in real files; it must be skipped
+  str('clinical note that must never become an event');
+  return Buffer.concat([Buffer.from(buf), ...parts]).buffer;
+}
+
+test('opens a BW file with events stored after the signal', () => {
+  const C = loadCore();
+  const plain = makeBW({ seconds: 4 });
+  const buf = withTail(plain, [['Inicio da gravacao', 0, 0], ['Olhos Fechados', 1, 128], ['Final da Hiperventilação', 2, 64]]);
+  assert.ok((buf.byteLength - 304) % (16 + 256 * 57 * 2) !== 0, 'tail breaks the block multiple');
+  assert.ok(C.isBW(buf));
+  const r = C.parseBW(buf);
+  assert.strictEqual(r.dur, 4);
+  assert.strictEqual(r.warn, '');
+  assert.deepStrictEqual(r.ann.map((a) => [a.t, a.text]), [
+    [1, 'Inicio da gravacao'], [2.5, 'Olhos Fechados'], [3.25, 'Final da Hiperventilação'],
+  ]);
+  assert.ok(!r.ann.some((a) => /clinical/.test(a.text)));
+});
+
+test('does not duplicate events found in both the .eeg and the .evXML', () => {
+  const C = loadCore();
+  const buf = withTail(makeBW({ seconds: 4 }), [['Olhos Fechados', 1, 128]]);
+  const evxml = '<Evento><Label>Olhos Fechados</Label><SecSel>1</SecSel><Sample>128</Sample></Evento>';
+  const r = C.parseBW(buf, { evxml });
+  assert.strictEqual(r.ann.filter((a) => a.text === 'Olhos Fechados').length, 1);
+});
+
+test('still rejects a file whose size does not match the block layout', () => {
+  const C = loadCore();
+  const buf = Buffer.concat([Buffer.from(makeBW()), Buffer.from([1, 2, 3])]).buffer;
+  assert.ok(!C.isBW(buf));
+});

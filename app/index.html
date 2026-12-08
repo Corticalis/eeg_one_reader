@@ -571,7 +571,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       <h2>Leia um exame de EEG direto no navegador</h2>
       <ul class="topics fmt">
        <li><b>Neuromap</b>Selecione a exportação .exp, arraste a pasta do exame ou selecione juntos os arquivos .EX0 (e .EX1, .EX2…), .evt, .fas e .xml.</li>
-       <li><b>BW / Neurovirtual</b>Selecione o arquivo .eeg. Os eventos (HV, olhos abertos/fechados) ficam no computador do BW, em C:\BWAnalysis\Data\(paciente): selecione também o .evXML e o .stXML de lá.</li>
+       <li><b>BW / Neurovirtual</b>Selecione o arquivo .eeg. Nas versões mais novas do BW os eventos (HV, olhos abertos/fechados) já vêm no .eeg; nas antigas ficam no computador do BW, em C:\BWAnalysis\Data\(paciente): selecione também o .evXML e o .stXML de lá.</li>
        <li><b>iCelera</b>Arraste a pasta do exame ou selecione juntos os arquivos .DAT e .mdb.</li>
        <li><b>Natus NeuroWorks / XLTEK</b>Arraste a pasta do exame ou selecione juntos todos os seus arquivos (.erd, .etc, .stc, .snc, .ent, .eeg).</li>
        <li><b>EMSA</b>Arraste a pasta do exame ou selecione juntos os arquivos .PLG, .HOR e .LBK.</li>
@@ -756,7 +756,22 @@ const BW_CH=[['Fp1',0],['Fp2',1],['F3',2],['F4',3],['C3',4],['C4',5],['P3',6],['
 /* Layout de 32 palavras por amostra (BW de 20 canais): conferido contra o EDF exportado pelo próprio BW (dupla banana, r 0,97-0,99 nos 18 canais).
    Palavra 20 = fotoestímulo; 19, 23, 24, 30 e 31 têm sinal mas não aparecem no EDF, então ficam de fora; as demais vêm zeradas. */
 const BW_CH32=[['F7',0],['T3',1],['T5',2],['Fp1',3],['F3',4],['C3',5],['P3',6],['O1',7],['F8',8],['T4',9],['T6',10],['Fp2',11],['F4',12],['C4',13],['P4',14],['O2',15],['Fz',16],['Cz',17],['Pz',18]];
-function isBW(buf){if(buf.byteLength<400)return false;const dv=new DataView(buf),hs=dv.getUint16(0,true);if(hs<64||hs>4096)return false;const fs=dv.getUint16(hs-10,true),nw=dv.getUint16(hs-8,true);if(!fs||!nw||fs>5000||nw>512)return false;const bs=16+fs*nw*2;return (buf.byteLength-hs)%bs===0}
+function isBW(buf){if(buf.byteLength<400)return false;const dv=new DataView(buf),hs=dv.getUint16(0,true);if(hs<64||hs>4096)return false;const fs=dv.getUint16(hs-10,true),nw=dv.getUint16(hs-8,true);if(!fs||!nw||fs>5000||nw>512)return false;const bs=16+fs*nw*2;return (buf.byteLength-hs)%bs===0||bwTail(dv,hs,bs)>=0}
+/* Versões mais novas do BW gravam, depois dos blocos de sinal, os eventos e estados do exame (listas MFC de "CEvento") e outros dados
+   (anotações clínicas, montagens usadas, usuário). O nº de blocos fica no cabeçalho (u32 em hs-4); o rabo começa com u16 nº de itens + tag de classe nova (0xFFFF). */
+function bwTail(dv,hs,bs){const L=dv.byteLength,hn=dv.getUint32(hs-4,true),e=hs+hn*bs;if(!hn||e+4>L)return -1;const n=dv.getUint16(e,true);return n===0||dv.getUint16(e+2,true)===0xffff?e:-1}
+/* Registros CEvento no rabo: tag de classe, texto (u8 + Latin-1), u32 0, data OLE (f64), u16 código, u32 1, u32 segundo, u16 amostra.
+   Segundo e amostra são os mesmos SecSel/Sample do .evXML/.stXML. A busca é por padrão (e não por um parser MFC completo) para pular as
+   anotações clínicas que ficam entre as listas, sem lê-las. */
+function bwTailEvents(u8,dv,e,fs,nb,d0){const out=[],L=u8.length,lat=new TextDecoder('latin1');
+ for(let p=e;p+2<L;p++){let q;
+  if(u8[p]===0xff&&u8[p+1]===0xff&&u8[p+2]===0&&u8[p+3]===0&&u8[p+4]===7&&u8[p+5]===0&&lat.decode(u8.subarray(p+6,p+13))==='CEvento')q=p+13;
+  else if(u8[p+1]===0x80&&u8[p]>0&&u8[p]<0x40)q=p+2;else continue;
+  const n=u8[q];if(!n||q+1+n+26>L)continue;const tx=u8.subarray(q+1,q+1+n);if(tx.some(c=>c<32&&c!==9))continue;
+  const r=q+1+n;if(dv.getUint32(r,true))continue;const d=dv.getFloat64(r+4,true);if(!(Math.abs(d-d0)<2))continue;
+  if(dv.getUint32(r+14,true)!==1)continue;const sec=dv.getUint32(r+18,true),smp=dv.getUint16(r+22,true);if(sec>nb||smp>=fs)continue;
+  out.push({sec,smp,text:lat.decode(tx).trim()});p=r+23}
+ return out}
 /* Canal de fotoestímulo do BW: valores só de estado (1023 = parado, -800 = estimulador ligado, 100 = amostra do flash, -1024 raro no fim do trem).
    Achado num exame de 32 valores por amostra (palavra 20); a busca é pelo padrão de valores, não pela posição, para servir a outros layouts. */
 const BW_FOTO={idle:1023,on:-800,flash:100,end:-1024};
@@ -776,12 +791,12 @@ function fotoTrains(on,brk,fs){const out=[];let s=0;
  return out}
 function fotoHz(hz){if(!hz)return '';const r=Math.round(hz);return (Math.abs(hz-r)<.15?r:hz.toFixed(1).replace('.',','))+' Hz'}
 function parseBW(buf,x={}){
- const u8=new Uint8Array(buf),dv=new DataView(buf),hs=dv.getUint16(0,true),fs=dv.getUint16(hs-10,true),nw=dv.getUint16(hs-8,true),BS=16+fs*nw*2,nb=Math.floor((u8.length-hs)/BS);
+ const u8=new Uint8Array(buf),dv=new DataView(buf),hs=dv.getUint16(0,true),fs=dv.getUint16(hs-10,true),nw=dv.getUint16(hs-8,true),BS=16+fs*nw*2,tail=(u8.length-hs)%BS?bwTail(dv,hs,BS):-1,nb=tail>=0?(tail-hs)/BS:Math.floor((u8.length-hs)/BS);
  const warn=[];if(nw!==57&&nw!==32)warn.push(`${nw} valores por amostra (esperado 57 ou 32)`);{const hn=dv.getUint32(hs-4,true);if(hn>nb)warn.push(`arquivo incompleto: ${nb} de ${hn} segundos — copie de novo do computador do BW`)}
  const keepX={};if(x.mont){const m=new Uint8Array(x.mont),ps=p=>{const n=m[p];if(!n||n>16||p+1+n>m.length)return null;const s=td.decode(m.subarray(p+1,p+1+n));return /^[\x20-\x7e]+$/.test(s)?[s.trim(),p+1+n]:null};
   for(let p=0;p<m.length-6;p++){const a=ps(p);if(!a)continue;const b=ps(a[1]);if(!b||!/^X\d$/.test(b[0]))continue;const c=ps(b[1]);if(!c)continue;
    if(/^REF/.test(c[0]))keepX[b[0]]=a[0];else{keepX[b[0]]=keepX[b[0]]||b[0];if(/^X\d$/.test(c[0]))keepX[c[0]]=keepX[c[0]]||c[0]}}}
- const fc=bwFotoCol(dv,hs,BS,fs,nw,nb);
+ const fc=bwFotoCol(dv,hs,BS,fs,nw,nb),tev=tail>=0?bwTailEvents(u8,dv,tail,fs,nb,dv.getFloat64(hs,true)):[];
  const G=1e5/1048576,N=nb*fs,cols=(nw===32?BW_CH32:BW_CH).filter(([l,c])=>c<nw&&c!==fc&&(!/^X\d$/.test(l)||keepX[l])).map(([l,c])=>[keepX[l]||l,c]);
  const sig=cols.map(([label,c])=>({c,label,unit:'µV',fs,data:new Float32Array(N)}));
  const ts=[];let i=0;
@@ -794,17 +809,20 @@ function parseBW(buf,x={}){
    else if(v===BW_FOTO.idle){if(prev!==BW_FOTO.idle&&!idle)fim.push(i);idle=true}prev=v}}
   sig.push({label:'Foto',unit:'',fs,data:f});
   /* o próprio BW marca "F.F. N Hz" quando o estimulador liga (e "F.F. 0 Hz" quando para); se esses eventos vierem do .evxml, não duplica */
-  if(!/<Label>\s*F\.F\./.test(x.evxml||'')){let n0=0;
+  if(!/<Label>\s*F\.F\./.test(x.evxml||'')&&!tev.some(v=>/^F\.F\./.test(v.text))){let n0=0;
    for(const [,,n,hz] of fotoTrains(on,brk,fs)){const t=(ini.has(n0)?ini.get(n0):on[n0])/fs;n0+=n;ann.push({t,text:'Foto '+(fotoHz(hz)||`(${n} flash${n>1?'es':''})`)})}
    for(const i of fim)ann.push({t:i/fs,text:'Foto fim'})}}
  for(let k=1;k<nb;k++){const gap=(ts[k]-ts[k-1])*86400-1;if(gap>2.5){ann.push({t:k,text:`Pausa ${Math.round(gap)} s`});extra+=gap;pz.push([k,extra])}}
  const t0=oleDate(ts[0]).getTime(),clock=t=>{let e=0;for(const [k,v] of pz){if(k<=t)e=v;else break}return new Date(t0+(t+e)*1000)};
  /* .evXML (eventos: fotoestímulo, HV, início/fim) e .stXML (estados: olhos abertos/fechados) usam o mesmo formato: Label, SecSel e Sample */
- for(const xml of [x.evxml,x.stxml])if(xml){const re=/<Label>([^<]*)<\/Label>\s*<SecSel>(\d+)<\/SecSel>\s*<Sample>(\d+)<\/Sample>/g;let m;while((m=re.exec(xml))){const t=+m[2]+(+m[3])/fs+1;if(t<N/fs)ann.push({t,text:m[1].trim()||'Evento'})}}
+ const seen=new Set(),addEv=(sec,smp,text)=>{const t=sec+smp/fs+1,k=text+'|'+sec+'|'+smp;if(t<N/fs&&!seen.has(k)){seen.add(k);ann.push({t,text})}};
+ for(const xml of [x.evxml,x.stxml])if(xml){const re=/<Label>([^<]*)<\/Label>\s*<SecSel>(\d+)<\/SecSel>\s*<Sample>(\d+)<\/Sample>/g;let m;while((m=re.exec(xml)))addEv(+m[2],+m[3],m[1].trim()||'Evento')}
+ /* eventos e estados gravados no próprio .eeg (BW mais novo); não duplica os que vierem também do .evXML/.stXML */
+ for(const v of tev)addEv(v.sec,v.smp,v.text||'Evento');
  const txt=(o,n)=>td.decode(u8.subarray(o,o+n)).split('\0')[0].trim();
  const name=[txt(6,31),txt(37,46)].filter(Boolean).join(' ');
  const bm=/(\d{2})-(\d{2})-(\d{4})/.exec(txt(83,25)),sx=String.fromCharCode(u8[108]);
- return {name,start:new Date(t0),dur:N/fs,signals:sig,ann:ann.sort((a,b)=>a.t-b.t),src:'BW',clock,warn:warn.join('; '),hsex:sx==='F'?'Feminino':sx==='M'?'Masculino':'',hbirth:bm?`${bm[1]}/${bm[2]}/${bm[3]}`:''}
+ return {name,start:new Date(t0),dur:N/fs,signals:sig,ann:ann.sort((a,b)=>a.t-b.t),src:'BW',evIn:tev.length,clock,warn:warn.join('; '),hsex:sx==='F'?'Feminino':sx==='M'?'Masculino':'',hbirth:bm?`${bm[1]}/${bm[2]}/${bm[3]}`:''}
 }
 /* o BW declara utf-8 no XML mas grava em Latin-1 ("Hiperventilação" vira \xe7\xe3): se não for UTF-8 válido, lê como Latin-1 */
 function xmlText(buf){try{return new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(e){return new TextDecoder('latin1').decode(buf)}}
@@ -1579,7 +1597,7 @@ async function openFiles(list,pick){const fs=[...list];if(!fs.length)return;
   if(ex&&/\.eeg$/i.test(ex.name)&&isNK(new Uint8Array(await ex.slice(0,0x1800).arrayBuffer()))){const b=base(ex),side=re=>fs.find(f=>base(f)===b&&re.test(f.name))||(exs.length===1&&fs.filter(f=>re.test(f.name)).length===1?fs.find(f=>re.test(f.name)):null),e2=side(/\.21e$/i),lg=side(/\.log$/i),pn=side(/\.pnt$/i);
    r=parseNK(await ex.arrayBuffer(),{e21:e2?td.decode(new Uint8Array(await e2.arrayBuffer())):'',log:lg?await lg.arrayBuffer():null,pnt:pn?await pn.arrayBuffer():null});nm=ex.name;if(r.note){const n=r.note;setTimeout(()=>flash(n,6000),400)}}
   else if(ex&&/\.eeg$/i.test(ex.name)){const ab=await ex.arrayBuffer();if(!isBW(ab))throw new Error(isNatus(new Uint8Array(ab),0x90)?'Este .eeg é de um exame Natus: abra a pasta inteira do exame (o sinal fica nos arquivos .erd)':'Este .EEG não é do BW/Neurovirtual nem da Nihon Kohden (formato ainda não suportado)');const b=base(ex),ev=fs.find(f=>/\.evxml$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.evxml$/i.test(f.name)),stx=fs.find(f=>/\.stxml$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.stxml$/i.test(f.name));
-   const mo=fs.find(f=>/\.montages$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.montages$/i.test(f.name));r=parseBW(ab,{evxml:ev?xmlText(await ev.arrayBuffer()):'',stxml:stx?xmlText(await stx.arrayBuffer()):'',mont:mo?await mo.arrayBuffer():null});nm=ex.name;if(!ev&&!window.eegNative)setTimeout(()=>flash('Aberto sem eventos (HV, olhos). Eles ficam no computador do BW, em C:\\BWAnalysis\\Data\\(paciente): abra o .eeg junto com o .evXML e o .stXML de lá.'),600)}
+   const mo=fs.find(f=>/\.montages$/i.test(f.name)&&base(f)===b)||fs.find(f=>/\.montages$/i.test(f.name));r=parseBW(ab,{evxml:ev?xmlText(await ev.arrayBuffer()):'',stxml:stx?xmlText(await stx.arrayBuffer()):'',mont:mo?await mo.arrayBuffer():null});nm=ex.name;if(!ev&&!r.evIn&&!window.eegNative)setTimeout(()=>flash('Aberto sem eventos (HV, olhos). Eles ficam no computador do BW, em C:\\BWAnalysis\\Data\\(paciente): abra o .eeg junto com o .evXML e o .stXML de lá.'),600)}
   else if(ex){const b=base(ex),pick=re=>fs.find(f=>base(f)===b&&re.test(f.name))||fs.find(f=>re.test(f.name));
    const e=pick(/\.evt$/i),fa=pick(/\.fas$/i),xm=pick(/\.xml$/i);xml=xm?await xm.text():'';
    const parts=[];for(const f of exAll.filter(f=>exNum(f)>=0&&base(f)===b))parts.push({name:f.name,buf:await f.arrayBuffer()});
