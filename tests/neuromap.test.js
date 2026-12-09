@@ -22,10 +22,11 @@ const HDR = 92;
 // OLE date (days since 1899-12-30) for a local wall-clock time, as the Neuromap writes it
 const ole = (d) => (Date.UTC(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()) - Date.UTC(1899, 11, 30)) / 864e5;
 
-// One .EXn file: 92-byte header, then 1-s blocks of [float64 time, 4 zero bytes, "001", 1 byte] + 256 frames of 26 int16 + 12 bytes.
+// One .EXn file: 92-byte header, then 1-s blocks of [float64 time, 4 zero bytes, "001", 1 byte] + 256 frames of `fr` bytes
+// (26 int16 channels, then zero padding: 64 bytes in the classic Neuromap, 112 in the Neuromap 40i).
 // Channel c carries the constant value (c+1)*100 + seg counts; `starts` are the wall-clock times of each block.
-function exFile(starts, seg) {
-  const bs = 16 + FS * 64;
+function exFile(starts, seg, fr = 64) {
+  const bs = 16 + FS * fr;
   const b = Buffer.alloc(HDR + starts.length * bs);
   b.write('Paciente Teste\0', 4, 'latin1');
   b.write('01021990\0Feminino\0', 40, 'latin1');
@@ -34,7 +35,7 @@ function exFile(starts, seg) {
     b.writeDoubleLE(ole(t), o);
     b.write('001', o + 12, 'latin1');
     b[o + 15] = 3;
-    for (let f = 0; f < FS; f++) for (let c = 0; c < 26; c++) b.writeInt16LE((c + 1) * 100 + seg, o + 16 + f * 64 + 2 * c);
+    for (let f = 0; f < FS; f++) for (let c = 0; c < 26; c++) b.writeInt16LE((c + 1) * 100 + seg, o + 16 + f * fr + 2 * c);
   });
   return b;
 }
@@ -107,6 +108,15 @@ test('several .EXn files become one recording, in time order, with pauses betwee
   assert.strictEqual(r.name, 'Paciente Teste');
   assert.strictEqual(r.hsex, 'Feminino');
   assert.strictEqual(r.hbirth, '01/02/1990');
+});
+
+test('a Neuromap 40i file (112-byte frames) opens with the same channels and rate', () => {
+  const r = C.parseEX0(ab(exFile(secs(T0, 5), 7, 112)));
+  assert.strictEqual(r.dur, 5);
+  assert.strictEqual(r.signals[0].fs, 256);
+  assert.strictEqual(r.warn, '');
+  const o2 = r.signals.find((s) => s.label === 'O2').data;
+  assert.ok(Math.abs(o2[3 * FS + 7] - (16 * 100 + 7) * K) < 1e-4);
 });
 
 test('a single .EX0 still opens on its own (phases and events of missing files are left out)', () => {

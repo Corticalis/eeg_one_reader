@@ -5,7 +5,7 @@ worked out from the bytes of real exams; no vendor code or documentation was use
 
 ## Exam folder
 
-Neuromap keeps each exam in `C:\NeuromapEQSA260\EXAMES` as a set of files that share the
+Neuromap keeps each exam in `C:\NeuromapEQSA260\EXAMES` (`D:\Neuromap40i\Exames` on the 40i) as a set of files that share the
 patient's name as the stem:
 
 | File | Content |
@@ -25,7 +25,12 @@ All segment files have the same layout:
 - Then 1-second blocks of 16,400 bytes: a little-endian `float64` OLE date (wall-clock time of
   the block), 4 zero bytes, the ASCII text `001`, one byte, and 256 frames of 64 bytes.
 - Each frame holds 26 little-endian `int16` values (Fp1 Fp2 F3 F4 F7 F8 C3 C4 T3 T4 P3 P4 T5 T6
-  O1 O2 Fz Cz Pz Oz A1 A2 CA1 CA2 CA3 DC) plus 12 bytes the reader does not use.
+  O1 O2 Fz Cz Pz Oz A1 A2 CA1 CA2 CA3 DC) followed by padding the reader does not use: frames
+  are 64 bytes (32 words, blocks of 16,400 bytes) in the classic Neuromap and 112 bytes (56
+  words, blocks of 28,688 bytes) in the **Neuromap 40i**, whose export lives under
+  `Neuromap40i/Exames/`. The reader picks the frame width as the smallest divisor of the block
+  that gives 128 to 1,024 frames per block and has signal in the channel words of nearly every
+  frame; a narrower width would read the padding as frames.
 - Scale: 500 / 8191 µV per count. Sampling rate: 256 Hz (from the block times).
 
 ### Checked against Neuromap's own exports
@@ -39,6 +44,12 @@ For the sample exam, Neuromap also exported an EDF and a PDF printout:
 - Every PDF page header gives the elapsed signal time ("Página 00:16:09") next to the clock
   time of its first second. All nine distinct pages map to the same clock time in the reader,
   including pages after the pauses between segments.
+
+The same check was repeated on a Neuromap 40i exam (112-byte frames, single `.EX0` with two
+pauses inside it): its EDF matches the reader on all 25 channels sample by sample (same
+half-count rounding, zero lag; the channel order and the 500 / 8191 µV scale are the same as
+the classic Neuromap), and the seven distinct page times of its PDF printout match the reader's
+clock, including after the pauses.
 
 The block times are what tie the segments together. The reader sorts the segments by their
 first block, concatenates the signal, and marks every gap longer than 1.5 s as a "Pausa N s"
