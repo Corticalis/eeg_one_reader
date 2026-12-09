@@ -15,7 +15,7 @@ customHeaders:
       - key: Content-Security-Policy
         value: >-
           default-src 'none';
-          script-src 'wasm-unsafe-eval' 'sha256-mMzxeqEMILsTAXYmGPzJtqs6Tn8mtgcdZNC0EVTfOHU=' 'sha256-Pl4L1Z3edQYdtRthcmV3fuI9/D77Ni63YXScpT0Ckyk=' 'sha256-n75z7lAeOY7l9qZLjZC2ZyN0hY1GaKjRbtZlyk8kSW0=';
+          script-src 'wasm-unsafe-eval' 'sha256-rW9IjQjbKyq5ZcCpfgd2AlCeSBIdDNQi/n9oGtnPjwo=' 'sha256-Pl4L1Z3edQYdtRthcmV3fuI9/D77Ni63YXScpT0Ckyk=' 'sha256-n75z7lAeOY7l9qZLjZC2ZyN0hY1GaKjRbtZlyk8kSW0=';
           style-src 'sha256-HdPT/WWsTIXdG3zbV8hKGMNT/nDxk35R4rGtp6JycFA=';
           style-src-attr 'unsafe-inline';
           img-src 'self' data: blob:;
@@ -37,7 +37,7 @@ customHeaders:
       - key: Referrer-Policy
         value: no-referrer
       - key: Permissions-Policy
-        value: camera=(), microphone=(), geolocation=(), usb=(), serial=(), payment=(), interest-cohort=()
+        value: camera=(), microphone=(), geolocation=(), usb=(), serial=(), payment=()
       - key: Cross-Origin-Opener-Policy
         value: same-origin
       - key: Cross-Origin-Resource-Policy
