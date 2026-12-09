@@ -37,7 +37,9 @@ def inline_hashes(html: str) -> dict:
 
 
 def render(yml: str, hashes: dict) -> str:
-    yml = re.sub(r"(?m)^(\s+)script-src [^;]*;", r"\1script-src " + " ".join(hashes["script"]) + ";", yml)
+    # 'wasm-unsafe-eval' lets the page compile the embedded libarchive WebAssembly module
+    # (ZIP/RAR/7z); it does not allow JavaScript eval().
+    yml = re.sub(r"(?m)^(\s+)script-src [^;]*;", r"\1script-src 'wasm-unsafe-eval' " + " ".join(hashes["script"]) + ";", yml)
     yml = re.sub(r"(?m)^(\s+)style-src [^;]*;", r"\1style-src " + " ".join(hashes["style"]) + ";", yml)
     return yml
 

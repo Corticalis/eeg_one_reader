@@ -14,7 +14,8 @@ patient data ever leaves the user's device.
   iCelera (`.DAT`), Natus NeuroWorks/XLTEK (exam folder with `.erd`), EMSA
   (`.PLG` with `.HOR` and `.LBK`), Meditron (`.mdt`), Neurosoft (`.nspack`),
   Nihon Kohden (`.EEG` with `.21E`, `.LOG` and `.PNT`) and EDF,
-  plus a built-in synthetic example.
+  plus a built-in synthetic example. Any of these can also come inside a `.zip`,
+  `.rar` or `.7z`, decompressed in the browser (libarchive in WebAssembly).
 - Lets the user hide a noisy channel by clicking its name (switching montage
   and back restores it) and choose which grid lines to show.
 - Displays the tracing with keyboard shortcuts, annotations (kept in memory
@@ -29,6 +30,8 @@ patient data ever leaves the user's device.
 - A first-run notice and a fixed footer state that this is a study tool that
   does not generate reports.
 - A **Clear data** button removes everything stored by the app.
+- Corticalis can frame it to open an exam for its physicians
+  ([docs/EMBED.md](docs/EMBED.md)); no other site can.
 
 ## What it deliberately does not do
 
@@ -50,10 +53,11 @@ rules every change must follow.
 | `amplify.yml` | Build settings for a Git-connected AWS Amplify app |
 | `scripts/update-csp-hashes.py` | Recomputes CSP hashes after changing the app |
 | `scripts/check-app.py` | Fails if the app loads anything from the network |
+| `scripts/vendor-libarchive.py`, `scripts/libarchive-api.js` | Embed the pinned libarchive WebAssembly module in the app |
 | `scripts/build-package.sh` | Builds the manual-deploy package in `dist/` |
 | `assets/marketing/` | Corticalis pieces embedded in the app (original files) |
 | `assets/brand/` | Corticalis logo, palette notes and embedded brand font |
-| `docs/` | Deployment guide and product principles |
+| `docs/` | Deployment guide, product principles, embed protocol |
 
 ## Running locally
 

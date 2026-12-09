@@ -5,14 +5,18 @@
 # app/index.html. After any change to the app, run:
 #   python3 scripts/update-csp-hashes.py
 # CI fails if this file is out of date.
+# Framing: only https://corticalis.com.br may frame the reader (embed mode,
+# docs/EMBED.md); every other site is refused by frame-ancestors. There is no
+# X-Frame-Options header on purpose: it cannot name an allowed origin, and with
+# DENY next to the CSP, older browsers would refuse the embed.
 customHeaders:
   - pattern: '**'
     headers:
       - key: Content-Security-Policy
         value: >-
           default-src 'none';
-          script-src 'sha256-mMzxeqEMILsTAXYmGPzJtqs6Tn8mtgcdZNC0EVTfOHU=' 'sha256-OfFzP4PQB3F70mU32+1rsxj1pQBCT4Wjk6WwsdzetSc=';
-          style-src 'sha256-cLryk3cA756pCsKtC6kWmjYL+gRdzHmqvVmOukZ0czM=';
+          script-src 'wasm-unsafe-eval' 'sha256-mMzxeqEMILsTAXYmGPzJtqs6Tn8mtgcdZNC0EVTfOHU=' 'sha256-Pl4L1Z3edQYdtRthcmV3fuI9/D77Ni63YXScpT0Ckyk=' 'sha256-w6KSjdSDicezUy9YaCGYq2KYWKsTixzUJ5h8grWsTNM=';
+          style-src 'sha256-HdPT/WWsTIXdG3zbV8hKGMNT/nDxk35R4rGtp6JycFA=';
           style-src-attr 'unsafe-inline';
           img-src 'self' data: blob:;
           font-src 'self' data:;
@@ -24,7 +28,7 @@ customHeaders:
           object-src 'none';
           base-uri 'none';
           form-action 'none';
-          frame-ancestors 'none';
+          frame-ancestors https://corticalis.com.br;
           upgrade-insecure-requests
       - key: Strict-Transport-Security
         value: max-age=31536000; includeSubDomains
@@ -32,8 +36,6 @@ customHeaders:
         value: nosniff
       - key: Referrer-Policy
         value: no-referrer
-      - key: X-Frame-Options
-        value: DENY
       - key: Permissions-Policy
         value: camera=(), microphone=(), geolocation=(), usb=(), serial=(), payment=(), interest-cohort=()
       - key: Cross-Origin-Opener-Policy
