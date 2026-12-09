@@ -45,6 +45,12 @@ For the sample exam, Neuromap also exported an EDF and a PDF printout:
   time of its first second. All nine distinct pages map to the same clock time in the reader,
   including pages after the pauses between segments.
 
+The same check was repeated on a Neuromap 40i exam (112-byte frames, single `.EX0` with two
+pauses inside it): its EDF matches the reader on all 25 channels sample by sample (same
+half-count rounding, zero lag; the channel order and the 500 / 8191 µV scale are the same as
+the classic Neuromap), and the seven distinct page times of its PDF printout match the reader's
+clock, including after the pauses.
+
 The block times are what tie the segments together. The reader sorts the segments by their
 first block, concatenates the signal, and marks every gap longer than 1.5 s as a "Pausa N s"
 event. In the sample, the 13 segments cover 30 min 20 s of signal spread over 39 min, with
