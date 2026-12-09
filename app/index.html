@@ -890,26 +890,34 @@ function ex0Seg(buf,name){
  const isH=o=>o+16<=L&&!u8[o+8]&&!u8[o+9]&&!u8[o+10]&&!u8[o+11]&&u8[o+12]===48&&u8[o+13]===48&&u8[o+14]===49;
  let h0=-1;for(let o=0;o<Math.min(L-16,8192);o++)if(isH(o)){h0=o;break}
  if(h0<0)throw new Error(`Não encontrei o início dos dados no ${name||'.EX0'}`);
- let bs=0;for(let o=h0+16;o<L-16;o+=64)if(isH(o)){bs=o-h0;break}
+ let bs=0;for(let o=h0+16;o<L-16;o+=8)if(isH(o)){bs=o-h0;break}
  if(!bs)bs=L-h0;
- const FR=64,fpb=Math.floor((bs-16)/FR);
+ const FR=ex0Frame(dv,h0+16,Math.min(bs,L-h0)-16),fpb=Math.floor((bs-16)/FR);
  const blocks=[];for(let o=h0;o+16+FR<=L;o+=bs){if(!isH(o))break;blocks.push({dv,o,t:dv.getFloat64(o,true),n:Math.min(fpb,Math.floor((L-o-16)/FR))})}
 /* guard: warn if the structure departs from the known pattern */
- const expB=Math.floor((L-h0)/bs),warn=[],tag=name?name.replace(/^.*\./,'.')+': ':'';if(blocks.length<expB)warn.push(`${tag}li ${blocks.length} de ${expB} blocos`);if(fpb!==256)warn.push(`${tag}${fpb} amostras por bloco`);if((L-h0)%bs)warn.push(`${tag}sobra no fim do arquivo`);
- return {name:name||'',ext:((/\.(ex\d+)$/i.exec(name||'')||[])[1]||'ex0').toLowerCase(),u8,h0,fpb,blocks,warn}}
+ const expB=Math.floor((L-h0)/bs),warn=[],tag=name?name.replace(/^.*\./,'.')+': ':'';if(blocks.length<expB)warn.push(`${tag}li ${blocks.length} de ${expB} blocos`);if(![128,256,512,1024].includes(fpb))warn.push(`${tag}${fpb} amostras por bloco`);if((L-h0)%bs)warn.push(`${tag}sobra no fim do arquivo`);
+ return {name:name||'',ext:((/\.(ex\d+)$/i.exec(name||'')||[])[1]||'ex0').toLowerCase(),u8,h0,FR,fpb,blocks,warn}}
+/* Frame width in bytes: 64 (32 words) in the classic Neuromap, 112 (56 words) in the Neuromap 40i; both keep the 26 known
+   channels in the first 26 words. The width is the smallest divisor of the block that gives a plausible number of samples per
+   second and has signal in the channel words of nearly every frame (a narrower width would read the zero padding as frames). */
+function ex0Frame(dv,o,len){const NC=NT_CH.length;
+ for(let fr=2*NC;fr<=256;fr+=2){const n=len/fr;if(len%fr||![128,256,512,1024].includes(n))continue;let live=0;
+  for(let f=0;f<n;f++){for(let k=0;k<22;k++)if(dv.getInt16(o+f*fr+2*k,true)){live++;break}}
+  if(live>=.9*n)return fr}
+ return 64}
 function parseEX0(input,x={}){
  const segs=(Array.isArray(input)?input:[{buf:input,name:''}]).map(s=>ex0Seg(s.buf,s.name)).filter(s=>s.blocks.length);
  if(!segs.length)throw new Error('Não encontrei o início dos dados no .EX0');
  segs.sort((a,b)=>a.blocks[0].t-b.blocks[0].t);
- const s0=segs.find(s=>s.blocks.length>1)||segs[0],FR=64,NC=(FR-12)/2,fpb=s0.fpb,warn=segs.flatMap(s=>s.warn);
- if(segs.some(s=>s.fpb!==fpb))warn.push('arquivos com blocos de tamanhos diferentes');
+ const s0=segs.find(s=>s.blocks.length>1)||segs[0],NC=NT_CH.length,fpb=s0.fpb,warn=segs.flatMap(s=>s.warn);
+ if(segs.some(s=>s.fpb!==fpb||s.FR!==s0.FR))warn.push('arquivos com blocos de tamanhos diferentes');
  const dt=s0.blocks.length>1?(s0.blocks[1].t-s0.blocks[0].t)*864e5/1000:1,fs=Math.round(fpb/(dt||1))||256;
  const blocks=segs.flatMap(s=>s.blocks),N=blocks.reduce((a,b)=>a+b.n,0),K=500/8191;
  const sig=[];for(let c=0;c<NC;c++){if(NT_CH[c]==='DC')continue;sig.push({c,label:NT_CH[c]||('Ch'+(c+1)),unit:'µV',fs,data:new Float32Array(N)})}
  let i=0,kb=0;const ann=[],segOff=new Map();
  for(const s of segs){segOff.set(s.ext,i/fs);
   s.blocks.forEach(b=>{const k=kb++;if(k){const gap=(b.t-blocks[k-1].t)*86400-blocks[k-1].n/fs;if(gap>1.5)ann.push({t:i/fs,text:`Pausa ${Math.round(gap)} s`})}
-   for(let f=0;f<b.n;f++,i++){const p=b.o+16+f*FR;for(const g of sig)g.data[i]=b.dv.getInt16(p+2*g.c,true)*K}})}
+   for(let f=0;f<b.n;f++,i++){const p=b.o+16+f*s.FR;for(const g of sig)g.data[i]=b.dv.getInt16(p+2*g.c,true)*K}})}
  const start=oleDate(blocks[0].t);
  const bt=[];let acc=0;blocks.forEach(b=>{bt.push([acc/fs,oleDate(b.t).getTime()+((b.t*864e5)%1000),b.n/fs]);acc+=b.n});
  const clock=t=>{let lo=0,hi=bt.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(bt[m][0]<=t)lo=m;else hi=m-1}return new Date(bt[lo][1]+(t-bt[lo][0])*1000)};
