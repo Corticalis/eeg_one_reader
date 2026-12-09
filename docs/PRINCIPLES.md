@@ -7,6 +7,17 @@ These rules come from the project owner and apply to every change.
 - The app is public and has **no sign-up or authentication**.
 - Everything runs **locally in the browser**. No exam, patient or usage data
   leaves the device: no backend, no analytics, no external fonts or CDNs.
+- Compressed exams (.zip, .rar, .7z) are decompressed in the browser by
+  libarchive compiled to WebAssembly and embedded in the page; nothing is
+  uploaded or downloaded to do it.
+- **Embedding by Corticalis.** Only https://corticalis.com.br may frame the
+  reader (`frame-ancestors`), at `https://leitoreeg.app/?embed=1`. Corticalis
+  uses it to open an exam for its physicians: the exam reaches the reader as
+  bytes over a `MessageChannel` (protocol in [EMBED.md](EMBED.md)), the reader
+  sends back only a status code, and it still makes no network request
+  (`connect-src 'none'`). Opened directly, `leitoreeg.app` works as before.
+  In embed mode the supporter screen and the **Limpar dados** button are not
+  shown; the first-run notice and the "não é laudo" footer stay.
 - Exam data is not persisted. Only harmless preferences (such as the Anonymize
   switch) may be stored in `localStorage`.
 - The qEEG view is visualization only.

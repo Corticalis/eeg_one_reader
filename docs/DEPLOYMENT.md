@@ -91,5 +91,12 @@ Existing files (`/`, `/robots.txt`, `/favicon.ico`) are still served normally.
 - `https://leitoreeg.app/qualquer-coisa` shows the short "Página não encontrada"
   page with status 404, and `/robots.txt` and `/favicon.ico` return 200.
 - https://securityheaders.com should grade the site A or A+.
+- The response of `https://leitoreeg.app/` has exactly one
+  `Content-Security-Policy` header, with `frame-ancestors https://corticalis.com.br`
+  and `'wasm-unsafe-eval'` in `script-src`, and no `X-Frame-Options` (embed mode,
+  [EMBED.md](EMBED.md)). Remove any header still pasted in **Hosting > Custom
+  headers** that repeats them, or the browser enforces both and the embed breaks.
+- Opening an exam inside a `.zip` or `.rar` works and the developer tools show
+  no CSP errors.
 - The site is indexable (no `noindex`). Register it in Google Search Console to
   speed up indexing.

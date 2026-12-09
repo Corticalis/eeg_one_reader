@@ -15,7 +15,16 @@ Key protections:
 - No backend and no network access: the CSP sets `connect-src 'none'`.
 - Only the exact inline scripts and styles of the current release can run
   (hash-based CSP).
-- The app cannot be embedded in other sites (`frame-ancestors 'none'`).
+- The app cannot be embedded in other sites: `frame-ancestors` allows only
+  https://corticalis.com.br, which frames it to open exams for its physicians
+  (see [docs/EMBED.md](docs/EMBED.md)). The exam arrives over a
+  `MessageChannel` accepted only from that origin; nothing goes back except a
+  status code.
+- Archives (.zip, .rar, .7z) are read by libarchive compiled to WebAssembly,
+  pinned by version and sha256 (`scripts/vendor-libarchive.py`). The CSP adds
+  `'wasm-unsafe-eval'` for it, which allows compiling WebAssembly but not
+  JavaScript `eval`. Extraction has limits on entry count, unpacked size and
+  compression ratio, and keeps only base names.
 - No exam data is persisted. Annotations live in memory only, and the
   **Clear data** button removes the app's stored preferences.
 - The AWS Amplify app has no IAM service role, so the build cannot reach other
