@@ -138,7 +138,8 @@ code{font:13px "IBM Plex Mono",monospace}
 .caso h1 b::after{content:' · caso para estudo';font-weight:400;font-size:.75em;color:var(--mute)}
 @media(max-width:760px){.caso header{padding:6px 10px;gap:6px}.caso h1{font-size:15px}.caso #meta{font-size:11px;white-space:normal}.caso .bar{gap:4px 8px;padding:6px 10px;font-size:12px}.caso .bar select,.caso .bar button{font-size:12px;padding:3px 6px;min-height:0}.caso aside{max-height:110px}.caso #view{min-height:72vh}}
 @media(max-width:760px){main{flex-direction:column}aside{width:auto;border-left:0;border-top:1px solid var(--line);max-height:200px}#view{min-height:55vh}body{overflow:auto}html,body{height:auto}}
-.aviso{background:color-mix(in srgb,#e0a100 14%,transparent);border-left:3px solid #e0a100;padding:8px 10px;border-radius:6px;margin:8px 0}.aviso-rod{margin-left:auto;font-size:11px;opacity:.65;white-space:nowrap}#dlgAviso{max-width:520px}#dlgAviso li{margin:4px 0}@media (max-width:700px){.aviso-rod{display:none}}</style>
+.aviso{background:color-mix(in srgb,#e0a100 14%,transparent);border-left:3px solid #e0a100;padding:8px 10px;border-radius:6px;margin:8px 0}.aviso-rod{margin-left:auto;font-size:11px;opacity:.65;white-space:nowrap}#dlgAviso{max-width:520px}#dlgAviso li{margin:4px 0}@media (max-width:700px){.aviso-rod{display:none}}
+#casoIntro{z-index:40;background:var(--navy,#243551)}#casoIntro .box{width:min(520px,100%);text-align:left}#casoIntro .clogo{display:flex;flex-direction:column;align-items:center;gap:4px;margin:0 auto 12px;width:max-content;text-decoration:none;color:var(--mute);font-size:12px;letter-spacing:.03em}#casoIntro .clogo svg{display:block;height:64px;width:auto}#casoIntro h3{margin:4px 0 6px}#casoIntro ul{padding-left:18px;margin:6px 0 10px}#casoIntro li{margin:4px 0;line-height:1.4}#casoIntro .row{justify-content:flex-end}#casoIntro button:disabled{opacity:.6}</style>
 <script>/** @license
  *
  * jsPDF - PDF Document creation from JavaScript
@@ -626,6 +627,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
  <label class="ck"><input type="checkbox" id="Adate"> Manter data e hora do exame</label>
  <label class="ck"><input type="checkbox" id="Aev"> Incluir eventos, fases e anotações</label>
  <p class="mut" id="Ainfo"></p>
+ <p class="aviso">Ao enviar em grupos, não escreva nome, iniciais, cidade ou detalhes do paciente na mensagem: o contexto da conversa identifica mais que o arquivo.</p>
  <div class="row"><button id="Acaso" title="Para grupos e aulas: abre o exame, troca montagem, filtro e sensibilidade, mas sem laudo, mapa ou edição. Mais leve e adaptado ao celular">Exportar caso (só visualização)</button><button id="Ahtml" title="Um único arquivo .html com o leitor e o exame: quem recebe dá dois cliques e o traçado já abre">Exportar HTML já aberto</button><button id="Ago" class="pri">Exportar EDF anônimo</button></div>
 </div></div>
 <div class="dlg" id="dlgL" hidden><div class="box wide">
@@ -650,7 +652,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 <li><b>Não gera laudo</b>, não é dispositivo médico e não tem registro na Anvisa.</li>
 <li>Não substitui o software oficial do aparelho. O laudo deve ser feito e conferido no sistema oficial.</li>
 <li>A interpretação do exame é sempre do médico. Mapas quantitativos têm caráter ilustrativo.</li>
-<li>Tudo roda neste computador: nenhum exame é enviado para a internet.</li>
+<li>Tudo roda neste aparelho: nenhum exame é enviado para a internet.</li>
 </ul><div class="row" style="justify-content:flex-end"><button class="pri" id="avisoOk">Li e concordo</button></div></dialog>
 <footer>
  <input id="tl" type="range" min="0" max="0" step="0.1" value="0" aria-label="Posição no exame">
@@ -747,7 +749,8 @@ function parseEDF(buf){
  const start=new Date(yy,(+d[1]||1)-1,+d[0]||1,+h[0]||0,+h[1]||0,+h[2]||0);
  const pat=s(8,80),plus=/^EDF\+/.test(res);
  let name=pat;if(plus){const p=pat.split(' ');name=(p[3]||'').replace(/_/g,' ')||p[0]}
- return {name,start,dur:recs*rd,signals:sig,ann:ann.sort((a,b)=>a.t-b.t),plus}
+ const noDate=plus&&/^Startdate X\b/.test(s(88,80));
+ return {name,start,noDate,dur:recs*rd,signals:sig,ann:ann.sort((a,b)=>a.t-b.t),plus}
 }
 const ALIAS={T7:'T3',T8:'T4',P7:'T5',P8:'T6'};
 const EEGSET=new Set('FP1 FP2 FPZ F7 F3 FZ F4 F8 T3 C3 CZ C4 T4 T5 P3 PZ P4 T6 O1 OZ O2 A1 A2 T1 T2 F9 F10 T9 T10 P9 P10 AF3 AF4 FC1 FC2 FC5 FC6 CP1 CP2 CP5 CP6 PO3 PO4'.split(' '));
@@ -1789,7 +1792,7 @@ function resetLaudo(){Q=null;fillId()}
 /* ===== Anonymize: hide personal data on screen and in the PDF (the original file is not changed) ===== */
 let metaInfo=null;const isAnon=()=>$('anon').checked;
 function metaText(){if(!rec||!metaInfo)return '';const tail=`${fmtR(rec.dur)} · ${rec.signals.length} canais · ${metaInfo.fs} Hz`;
- return isAnon()?`Exame anonimizado · ${tail}`:`${metaInfo.fname} · ${rec.name||'—'} · ${rec.start.toLocaleDateString('pt-BR')} ${fmtT(0)} · ${tail}`}
+ return isAnon()?`Exame anonimizado · ${tail}`:`${metaInfo.fname} · ${rec.name||'—'} · ${rec.noDate?'data removida':rec.start.toLocaleDateString('pt-BR')+' '+fmtT(0)} · ${tail}`}
 function showMeta(){if(rec&&metaInfo&&!rec.warn)$('meta').textContent=metaText();else if(rec&&metaInfo)$('meta').textContent='⚠ Arquivo fora do padrão conhecido ('+rec.warn+'). Confira no software de origem. · '+metaText()}
 function fillId(){const a=isAnon();['Lpac','Ldat'].forEach(id=>{$(id).disabled=a;$(id).placeholder=a?'Anonimizado':''});
  if(a){$('Lpac').value='';$('Ldat').value=''}else if(rec){$('Lpac').value=rec.name||'';$('Ldat').value=rec.start.toLocaleDateString('pt-BR')}}
@@ -2341,6 +2344,16 @@ function dzDec(u8){const L=edfLayout(u8),W=(u8.length-L.hb)>>1,out=new Uint8Arra
  for(let r=0;r<L.nr;r++)for(let k=0;k<L.ns;k++)for(let i=0;i<L.spr[k];i++,q++,p+=2){const z=u8[L.hb+q]|u8[L.hb+W+q]<<8;if(L.isA[k]){dv.setUint16(p,z,true);continue}const d=(z>>>1)^-(z&1),v=prev[k]+d;prev[k]=v;dv.setInt16(p,v,true)}return out}
 function b64(u8){let s='';for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s)}
 async function gz(blob){if(typeof CompressionStream==='undefined')return null;return new Uint8Array(await new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer())}
+/* The site's CSP comes from HTTP headers, which a file opened from WhatsApp or a download folder does not have.
+ So the exported copy carries its own policy in a <meta> tag: only its own inline scripts and styles run, and it
+ can load nothing from the network. The exam payload is type="text/plain", so it is never executed. */
+async function withCSP(src){src=src.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>\n?/i,'');
+ if(!(globalThis.crypto&&crypto.subtle))return src;
+ const h={script:[],style:[]},re=/<(script|style)\b([^>]*)>([\s\S]*?)<\/\1>/gi;let m;
+ while((m=re.exec(src))){const t=m[1].toLowerCase();if(t==='script'&&/src=|application\/json|text\/plain/i.test(m[2]))continue;
+  const d=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(m[3])));h[t].push(`'sha256-${b64(d)}'`)}
+ const csp=`default-src 'none'; script-src ${h.script.join(' ')||"'none'"}; style-src ${h.style.join(' ')||"'none'"}; style-src-attr 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src data:; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`;
+ return src.replace(/<meta charset="utf-8">/i,x=>x+`\n<meta http-equiv="Content-Security-Policy" content="${csp}">`)}
 async function expHTML(caso,b){if(!rec)return;if(!SRC0||!SRC0.includes('<script>\n(()=>{')){flash('Esta versão não consegue se copiar; use o EDF');return}
  const lbl=b.textContent;b.disabled=true;b.textContent='Gerando…';
  try{const code=asc($('Acode').value)||anonCode();
@@ -2350,6 +2363,7 @@ async function expHTML(caso,b){if(!rec)return;if(!SRC0||!SRC0.includes('<script>
   src=src.replace(/<script>\/\* ===== libarchive[\s\S]*?<\/script>\s*/,'');
   if(caso){src=src.replace(/<script>\/\*\* @license[\s\S]*?<\/script>\s*/,'').replace(/const LOGO="[^"]*"/,'const LOGO=""').replace(/const DEF=\{[\s\S]*?\};/,"const DEF={hdr:'',tit:'',tec:'',sig:''};").replace(/<title>[^<]*<\/title>/,'<title>'+code+' · caso para estudo</title>')}
   const tag=`<script id="eegx" type="text/plain" data-fmt="dz1" data-caso="${caso?1:0}" data-gz="${z?1:0}" data-name="${code}.edf">${b64(data)}<\/script>\n`;
+  src=await withCSP(src);
   const i=src.indexOf('<script>\n(()=>{'),html=src.slice(0,i)+tag+src.slice(i);
   await saveBlob(new Blob([html],{type:'text/html'}),code+'.html',`${caso?'Caso':'HTML com o exame'} salvo (${(html.length/1e6).toFixed(1)} MB)`);$('dlgA').hidden=true}
  catch(e){flash('Erro: '+e.message)}finally{b.disabled=false;b.textContent=lbl}}
@@ -2381,9 +2395,20 @@ if(EMBED){const state={port:null,used:false};
  window.addEventListener('message',ev=>{if(state.port||!embedPortOk(ev,window.parent))return;state.port=ev.ports[0];state.port.onmessage=onOpen;state.port.start()});
  $('meta').textContent='Aguardando o exame…';
  try{window.parent.postMessage({type:'leitor:hello',v:1},EMBED_PARENT)}catch(e){}}
+/* Case files (shared in groups) open with a short intro: the first-use notice and who supports the reader.
+ It shows on every opening, is never stored, and the exam loads behind it. */
+function casoIntro(){const d=document.createElement('div');d.className='dlg';d.id='casoIntro';
+ const box=document.createElement('div');box.className='box';box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label','Caso para estudo');
+ const lg=document.querySelector('.credits .clogo');if(lg)box.appendChild(lg.cloneNode(true));
+ const h=document.createElement('h3');h.textContent='Caso para estudo · exame anonimizado';box.appendChild(h);
+ const ul=document.createElement('ul'),src=document.querySelectorAll('#dlgAviso li');src.forEach(li=>ul.appendChild(li.cloneNode(true)));
+ const li=document.createElement('li');li.innerHTML='<b>Este leitor nunca pede login, senha ou dados pessoais.</b> Se uma cópia pedir, apague o arquivo.';ul.appendChild(li);box.appendChild(ul);
+ const row=document.createElement('div');row.className='row';const b=document.createElement('button');b.className='pri';b.disabled=true;row.appendChild(b);box.appendChild(row);
+ d.appendChild(box);document.body.appendChild(d);let n=3;const tick=()=>{if(n>0){b.textContent=`Li e concordo (${n})`;n--;setTimeout(tick,1000)}else{b.textContent='Li e concordo';b.disabled=false;b.focus()}};tick();
+ b.onclick=()=>d.remove()}
 (async()=>{const x=document.getElementById('eegx');if(!x)return;
- const fail=m=>{const c=$('empty');c.hidden=false;c.querySelector('.card').innerHTML='<h2>Não consegui abrir o exame aqui</h2><p>'+m+'</p><p>No iPhone, abra pelo link no Safari. No computador, dê dois cliques no arquivo.</p>'};
- try{const caso=x.dataset.caso==='1';if(caso)document.documentElement.classList.add('caso');
+ const fail=m=>{const c=$('empty');c.hidden=false;const cd=c.querySelector('.card');cd.textContent='';[['h2','Não consegui abrir o exame aqui'],['p',m],['p','No iPhone, abra pelo link no Safari. No computador, dê dois cliques no arquivo.']].forEach(([t,x])=>{const e=document.createElement(t);e.textContent=x;cd.appendChild(e)})};
+ try{const caso=x.dataset.caso==='1';if(caso){document.documentElement.classList.add('caso');casoIntro()}
   const t0=performance.now(),b64s=x.textContent.replace(/\s+/g,'');let u8=null;
   try{u8=new Uint8Array(await (await fetch('data:application/octet-stream;base64,'+b64s)).arrayBuffer())}catch(e){}
   if(!u8||!u8.length){const s=atob(b64s);u8=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u8[i]=s.charCodeAt(i)}
