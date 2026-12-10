@@ -623,7 +623,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
  <h3>Exportar exame anonimizado <button id="Aclose" aria-label="Fechar">✕</button></h3>
  <p class="mut">Gera uma cópia em EDF+ (abre em qualquer leitor de EEG) sem nome, nascimento e dados de cadastro. O traçado fica idêntico. O exame original não é alterado.</p>
  <label>Código do exame <input id="Acode" type="text"></label>
- <label class="ck"><input type="checkbox" id="Asex"> Manter sexo e faixa etária (5 anos, ex.: 10-14)</label>
+ <label class="ck"><input type="checkbox" id="Asex" checked> Manter sexo e idade (em anos)</label>
  <label class="ck"><input type="checkbox" id="Adate"> Manter data e hora do exame</label>
  <label class="ck"><input type="checkbox" id="Aev"> Incluir eventos, fases e anotações</label>
  <p class="mut" id="Ainfo"></p>
@@ -1913,8 +1913,6 @@ const frame=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r
 const asc=s=>String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^\x20-\x7e]/g,'').trim();
 const pad=(s,n)=>{s=asc(s);return (s.length>n?s.slice(0,n):s+' '.repeat(n-s.length))};
 const fnum=(v,n)=>{let s=String(v);if(s.length>n){s=String(+Number(v).toPrecision(n-2))}if(s.length>n)s=s.slice(0,n);return pad(s,n)};
-/* Exact age plus sex narrows a patient down too much in a group chat, so only a 5-year band is kept. */
-const ageBand=a=>{const n=parseInt(a,10);if(!(n>=0&&n<130))return '';const lo=n-n%5;return lo+'-'+(lo+4)};
 const anonCode=()=>'ANON-'+Math.random().toString(36).slice(2,8).toUpperCase();
 function writeEDF(o){
  const sig=rec.signals,ns=sig.length,fsr=sig.map(g=>Math.round(g.fs));
@@ -1931,7 +1929,7 @@ function writeEDF(o){
  const time=o.date?`${dd(st.getHours())}.${dd(st.getMinutes())}.${dd(st.getSeconds())}`:'00.00.00';
  const MON=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
  const sx=o.sex?(/^f/i.test(o.sexv)?'F':/^m/i.test(o.sexv)?'M':'X'):'X';
- const nm=o.sex&&ageBand(o.age)?`Anonimo_${ageBand(o.age)}_anos`:'Anonimo';
+ const nm=o.sex&&o.age?`Anonimo_${o.age}_anos`:'Anonimo';
  let h=pad('0',8)+pad(`${o.code.replace(/\s+/g,'_')} ${sx} X ${nm}`,80)+pad(`Startdate ${o.date?dd(st.getDate())+'-'+MON[st.getMonth()]+'-'+st.getFullYear():'X'} X X One_Global_EEG_Reader`,80)+date+time+pad(String(hb),8)+pad('EDF+C',44)+pad(String(nrec),8)+pad('1',8)+pad(String(N),4);
  const F=(f)=>{let s='';for(let k=0;k<N;k++)s+=f(k);return s};
  const lab=k=>{if(k>=ns)return pad('EDF Annotations',16);const L=asc(sig[k].label);return pad(/^(EEG|EOG|ECG|EKG|EMG|POL|RESP|SPO2)\b/i.test(L)||!EEGSET.has(canon(L))?L:'EEG '+L,16)};
@@ -2409,7 +2407,7 @@ function casoIntro(){const d=document.createElement('div');d.className='dlg';d.i
  d.appendChild(box);document.body.appendChild(d);let n=3;const tick=()=>{if(n>0){b.textContent=`Li e concordo (${n})`;n--;setTimeout(tick,1000)}else{b.textContent='Li e concordo';b.disabled=false;b.focus()}};tick();
  b.onclick=()=>d.remove()}
 (async()=>{const x=document.getElementById('eegx');if(!x)return;
- const fail=m=>{const c=$('empty');c.hidden=false;c.querySelector('.card').innerHTML='<h2>Não consegui abrir o exame aqui</h2><p>'+m+'</p><p>No iPhone, abra pelo link no Safari. No computador, dê dois cliques no arquivo.</p>'};
+ const fail=m=>{const c=$('empty');c.hidden=false;const cd=c.querySelector('.card');cd.textContent='';[['h2','Não consegui abrir o exame aqui'],['p',m],['p','No iPhone, abra pelo link no Safari. No computador, dê dois cliques no arquivo.']].forEach(([t,x])=>{const e=document.createElement(t);e.textContent=x;cd.appendChild(e)})};
  try{const caso=x.dataset.caso==='1';if(caso){document.documentElement.classList.add('caso');casoIntro()}
   const t0=performance.now(),b64s=x.textContent.replace(/\s+/g,'');let u8=null;
   try{u8=new Uint8Array(await (await fetch('data:application/octet-stream;base64,'+b64s)).arrayBuffer())}catch(e){}
