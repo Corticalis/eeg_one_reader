@@ -612,10 +612,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 <input id="annbox" type="text" placeholder="Anotação + Enter" hidden style="position:fixed;z-index:25;width:240px;font:15px 'IBM Plex Sans',sans-serif;padding:6px 8px;border:2px solid var(--mark);border-radius:6px;background:#fff;color:#111">
 <div class="dlg" id="dlgM" hidden><div class="box">
  <h3>Montagens próprias <button id="mclose" aria-label="Fechar">✕</button></h3>
- <p class="mut">As 6 montagens do seu Neuromap (DUPLA-BANANA, 2A–5A, 26 canais) já vêm embutidas. Mudou alguma lá? <button id="mimp">Importar MONTG .DAT</button><input id="mfile" type="file" accept=".dat,.DAT" hidden></p>
+ <p class="mut">As 6 montagens do seu Neuromap (Montagem 1A, 2A–5A, 26 canais) já vêm embutidas. Mudou alguma lá? <button id="mimp">Importar MONTG .DAT</button><input id="mfile" type="file" accept=".dat,.DAT" hidden></p>
  <p class="mut">Montagem própria: uma derivação por linha: <code>Fp1-F7</code>, <code>Fp1-A1</code>, <code>Fp1-Méd</code> (média) ou só <code>Fp1</code> (como gravado). Ficam salvas neste navegador.</p>
  <div class="mg"><div><b>Salvas</b><ul id="mlist"></ul></div>
- <div><label>Nome <input id="mname" type="text" placeholder="Ex.: Dupla banana Neuromap"></label>
+ <div><label>Nome <input id="mname" type="text" placeholder="Ex.: Montagem 1A Neuromap"></label>
  <textarea id="mtxt" rows="14" placeholder="Fp1-F7&#10;F7-T3&#10;T3-T5&#10;..."></textarea>
  <div class="row"><button id="mcopy">Copiar da montagem atual</button><button id="mdel">Excluir</button><button id="msave" class="pri">Salvar</button></div></div></div>
 </div></div>
@@ -757,8 +757,9 @@ const EEGSET=new Set('FP1 FP2 FPZ F7 F3 FZ F4 F8 T3 C3 CZ C4 T4 T5 P3 PZ P4 T6 O
 function canon(l){let x=l.toUpperCase().replace(/^((EEG|EOG|POL)\s+)+/,'').trim();x=x.split(/[-\s]/)[0];return ALIAS[x]||x}
 function pretty(c){return c.replace(/^FP/,'Fp').replace(/Z$/,'z')}
 const P=a=>a.split(' ').map(x=>x.split('-'));
-const NMDEF={"DUPLA-BANANA":[["FP1","F7"],["F7","T3"],["T3","T5"],["T5","O1"],["FP2","F8"],["F8","T4"],["T4","T6"],["T6","O2"],["FP1","F3"],["F3","C3"],["C3","P3"],["P3","O1"],["FP2","F4"],["F4","C4"],["C4","P4"],["P4","O2"],["FZ","CZ"],["CZ","PZ"]],"MONTAGEM 4A":[["FP1","CZ"],["FP2","CZ"],["F3","CZ"],["F4","CZ"],["C3","CZ"],["C4","CZ"],["P3","CZ"],["P4","CZ"],["F7","CZ"],["F8","CZ"],["T3","CZ"],["T4","CZ"],["T5","CZ"],["T6","CZ"],["O1","CZ"],["O2","CZ"],["FZ","A1"],["PZ","A1"],["FZ","A2"],["PZ","A2"],["CA1"]],"MONTAGEM 3A":[["A2","T4"],["T4","C4"],["C4","CZ"],["CZ","C3"],["C3","T3"],["T3","A1"],["A2","T6"],["T6","P4"],["P4","PZ"],["PZ","P3"],["P3","T5"],["T5","A1"],["A2","F8"],["F8","F4"],["F4","FZ"],["FZ","F3"],["F3","F7"],["F7","A1"],["O2","CZ"],["O1","CZ"],["A1"]],"MONTAGEM 5A":[["F3","C3"],["C3","P3"],["P3","O1"],["FP1","F7"],["F7","T3"],["T3","T5"],["T5","O1"],["F4","C4"],["C4","P4"],["P4","O2"],["FP2","F8"],["F8","T4"],["T4","T6"],["T6","O2"],["FZ","CZ"],["CZ","PZ"],["F3","FZ"],["FZ","F4"],["C3","CZ"],["CZ","C4"],["P3","PZ"]],"26 canais":[["FP1"],["FP2"],["F3"],["F4"],["F7"],["F8"],["C3"],["C4"],["T3"],["T4"],["P3"],["P4"],["T5"],["T6"],["O1"],["O2"],["FZ"],["CZ"],["PZ"],["OZ"],["A1"]],"MONTAGEM 2A":[["FP1","A1"],["F7","A1"],["T3","A1"],["T5","A1"],["FP2","A2"],["F8","A2"],["T4","A2"],["T6","A2"],["F3","A1"],["C3","A1"],["P3","A1"],["O1","A1"],["F4","A2"],["C4","A2"],["P4","A2"],["O2","A2"],["FZ","CZ"],["CZ","PZ"],["F7","CZ"],["F8","CZ"],["CA2"]]};
-const MONT={...NMDEF,
+const NMDEF={"Montagem 1A":[["FP1","F7"],["F7","T3"],["T3","T5"],["T5","O1"],["FP2","F8"],["F8","T4"],["T4","T6"],["T6","O2"],["FP1","F3"],["F3","C3"],["C3","P3"],["P3","O1"],["FP2","F4"],["F4","C4"],["C4","P4"],["P4","O2"],["FZ","CZ"],["CZ","PZ"]],"Montagem 4A":[["FP1","CZ"],["FP2","CZ"],["F3","CZ"],["F4","CZ"],["C3","CZ"],["C4","CZ"],["P3","CZ"],["P4","CZ"],["F7","CZ"],["F8","CZ"],["T3","CZ"],["T4","CZ"],["T5","CZ"],["T6","CZ"],["O1","CZ"],["O2","CZ"],["FZ","A1"],["PZ","A1"],["FZ","A2"],["PZ","A2"],["CA1"]],"Montagem 3A":[["A2","T4"],["T4","C4"],["C4","CZ"],["CZ","C3"],["C3","T3"],["T3","A1"],["A2","T6"],["T6","P4"],["P4","PZ"],["PZ","P3"],["P3","T5"],["T5","A1"],["A2","F8"],["F8","F4"],["F4","FZ"],["FZ","F3"],["F3","F7"],["F7","A1"],["O2","CZ"],["O1","CZ"],["A1"]],"Montagem 5A":[["F3","C3"],["C3","P3"],["P3","O1"],["FP1","F7"],["F7","T3"],["T3","T5"],["T5","O1"],["F4","C4"],["C4","P4"],["P4","O2"],["FP2","F8"],["F8","T4"],["T4","T6"],["T6","O2"],["FZ","CZ"],["CZ","PZ"],["F3","FZ"],["FZ","F4"],["C3","CZ"],["CZ","C4"],["P3","PZ"]],"26 canais":[["FP1"],["FP2"],["F3"],["F4"],["F7"],["F8"],["C3"],["C4"],["T3"],["T4"],["P3"],["P4"],["T5"],["T6"],["O1"],["O2"],["FZ"],["CZ"],["PZ"],["OZ"],["A1"]],"Montagem 2A":[["FP1","A1"],["F7","A1"],["T3","A1"],["T5","A1"],["FP2","A2"],["F8","A2"],["T4","A2"],["T6","A2"],["F3","A1"],["C3","A1"],["P3","A1"],["O1","A1"],["F4","A2"],["C4","A2"],["P4","A2"],["O2","A2"],["FZ","CZ"],["CZ","PZ"],["F7","CZ"],["F8","CZ"],["CA2"]]};
+const NMORD=Object.keys(NMDEF).sort((a,b)=>{const m=x=>/^Montagem (\d+)A$/.exec(x),x=m(a),y=m(b);return x&&y?x[1]-y[1]:x?-1:y?1:0});
+const MONT={...Object.fromEntries(NMORD.map(k=>[k,NMDEF[k]])),
  'Bipolar longitudinal':P('FP1-F7 F7-T3 T3-T5 T5-O1 FP2-F8 F8-T4 T4-T6 T6-O2 FP1-F3 F3-C3 C3-P3 P3-O1 FP2-F4 F4-C4 C4-P4 P4-O2 FZ-CZ CZ-PZ'),
  'Bipolar transversal':P('F7-FP1 FP1-FP2 FP2-F8 F7-F3 F3-FZ FZ-F4 F4-F8 T3-C3 C3-CZ CZ-C4 C4-T4 T5-P3 P3-PZ PZ-P4 P4-T6 T5-O1 O1-O2 O2-T6'),
  'Auricular ipsilateral':P('FP1-A1 F7-A1 F3-A1 C3-A1 T3-A1 P3-A1 T5-A1 O1-A1 FP2-A2 F8-A2 F4-A2 C4-A2 T4-A2 P4-A2 T6-A2 O2-A2 FZ-A1 CZ-A1 PZ-A1'),
@@ -1610,7 +1611,8 @@ const opt=(el,arr,def,fmt=x=>x)=>{el.innerHTML=arr.map(v=>`<option value="${v}"$
 let custom={};try{custom=JSON.parse(store.get('custom','{}'))||{}}catch(e){custom={}}
 const montNames=()=>[...Object.keys(custom).map(n=>'★ '+n),...Object.keys(MONT)];
 const montDef=n=>n.startsWith('★ ')?custom[n.slice(2)]:MONT[n];
-function fillMont(sel){const cur=sel||$('mont').value||store.get('mont','DUPLA-BANANA');$('mont').innerHTML=montNames().map(n=>`<option></option>`).join('');[...$('mont').options].forEach((o,i)=>{o.value=o.textContent=montNames()[i]});$('mont').value=montNames().includes(cur)?cur:'DUPLA-BANANA'}
+const MONT_OLD={'DUPLA-BANANA':'Montagem 1A','MONTAGEM 2A':'Montagem 2A','MONTAGEM 3A':'Montagem 3A','MONTAGEM 4A':'Montagem 4A','MONTAGEM 5A':'Montagem 5A'};
+function fillMont(sel){let cur=sel||$('mont').value||store.get('mont','Montagem 1A');cur=MONT_OLD[cur]||cur;$('mont').innerHTML=montNames().map(n=>`<option></option>`).join('');[...$('mont').options].forEach((o,i)=>{o.value=o.textContent=montNames()[i]});$('mont').value=montNames().includes(cur)?cur:'Montagem 1A'}
 fillMont();
 opt($('sens'),[1,2,3,5,7,10,15,20,30,50,70,100,150,200],store.get('sens',10));
 opt($('page'),[5,10,15,20,30,60],store.get('page',10),v=>v+' s');
@@ -1884,7 +1886,7 @@ async function buildPDF(){
  const cap=t=>{doc.setFont('helvetica','normal');doc.setFontSize(9);doc.setTextColor(0);doc.text(pdfSafe([g('Lpac'),g('Ldat'),t].filter(Boolean).join(' · ')),5,8)};const g=id=>$(id).value.trim();
 
  if($('Linct').checked&&pages.length){const PX=8,W=287*PX,H=186*PX,c=document.createElement('canvas');c.width=W;c.height=H;const cx=c.getContext('2d');
-  for(const p of pages){const ch=buildMontage(rec,montDef(p.mont)||MONT['DUPLA-BANANA']);render(cx,W,H,{...p,chans:ch,pxmm:PX,font:22,lw:1.6,meas:[]});
+  for(const p of pages){const ch=buildMontage(rec,montDef(p.mont)||MONT['Montagem 1A']);render(cx,W,H,{...p,chans:ch,pxmm:PX,font:22,lw:1.6,meas:[]});
    page();cap(`${fmtT(p.t0)}-${fmtT(p.t0+p.sec)} · ${p.mont.replace('★ ','')} · ${p.sens} uV/mm · ${filt(p)}`);doc.addImage(c.toDataURL('image/jpeg',.88),'JPEG',5,11,287,186)}}
  if($('Lincm').checked){const q=mapNow();if(!q||!q.n){if(!doc)throw new Error('Sem períodos para o mapa: '+mapWhy(q));flash('Mapa omitido: '+mapWhy(q))}else{const c=document.createElement('canvas');c.width=2870;c.height=1900;
   const kk=$('Lkind').value==='both'?['abs','rel']:[$('Lkind').value];for(const kd of kk){drawMaps(c.getContext('2d'),c.width,c.height,q,kd);
