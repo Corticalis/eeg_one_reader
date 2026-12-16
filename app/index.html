@@ -914,7 +914,9 @@ function parseEX0(input,x={}){
  segs.sort((a,b)=>a.blocks[0].t-b.blocks[0].t);
  const s0=segs.find(s=>s.blocks.length>1)||segs[0],NC=NT_CH.length,fpb=s0.fpb,warn=segs.flatMap(s=>s.warn);
  if(segs.some(s=>s.fpb!==fpb||s.FR!==s0.FR))warn.push('arquivos com blocos de tamanhos diferentes');
- const dt=s0.blocks.length>1?(s0.blocks[1].t-s0.blocks[0].t)*864e5/1000:1,fs=Math.round(fpb/(dt||1))||256;
+ /* block length in seconds = median interval between consecutive blocks (1 s on every sample seen). Using only the first two blocks
+    gave fs = 3 Hz when the recording paused right after the first second (88 s gap), so every page showed flat lines. */
+ const dts=segs.flatMap(s=>s.blocks.slice(1).map((b,k)=>(b.t-s.blocks[k].t)*86400)).filter(v=>v>.05).sort((a,b)=>a-b),dt=dts.length?dts[dts.length>>1]:1,fs=Math.round(fpb/dt)||256;
  const blocks=segs.flatMap(s=>s.blocks),N=blocks.reduce((a,b)=>a+b.n,0),K=500/8191;
  const sig=[];for(let c=0;c<NC;c++){if(NT_CH[c]==='DC')continue;sig.push({c,label:NT_CH[c]||('Ch'+(c+1)),unit:'µV',fs,data:new Float32Array(N)})}
  let i=0,kb=0;const ann=[],segOff=new Map();
