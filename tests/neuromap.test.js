@@ -119,6 +119,15 @@ test('a Neuromap 40i file (112-byte frames) opens with the same channels and rat
   assert.ok(Math.abs(o2[3 * FS + 7] - (16 * 100 + 7) * K) < 1e-4);
 });
 
+test('a pause right after the first second does not change the sampling rate', () => {
+  // Real exam (12/2026): 1 s at 09:23:18, then the recording resumed 88 s later. The rate used to come from the
+  // first two blocks only, giving 3 Hz and flat lines on every page.
+  const r = C.parseEX0(ab(exFile([T0, ...secs(new Date(T0.getTime() + 89000), 6)], 0)));
+  assert.strictEqual(r.signals[0].fs, 256);
+  assert.strictEqual(r.dur, 7);
+  assert.ok(r.ann.some((a) => a.text === 'Pausa 88 s' && a.t === 1));
+});
+
 test('a single .EX0 still opens on its own (phases and events of missing files are left out)', () => {
   const r = C.parseEX0(ab(ex0), { evt: ab(evtBuf), fas: ab(fasBuf) });
   assert.strictEqual(r.dur, 10);
