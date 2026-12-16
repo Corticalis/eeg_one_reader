@@ -1234,6 +1234,94 @@ function mdFiles(u8){const dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength
  for(let i=0;i<n;i++){const o=MD_DIR+i*MD_ENT,z=u8.indexOf(0,o),name=td.decode(u8.subarray(o,z<0||z>o+256?o+256:z)).toLowerCase(),sz=dv.getUint32(o+256,true)+dv.getUint32(o+260,true)*2**32;
   if(p+sz>u8.length)throw new Error(`arquivo ${name} do .mdt está incompleto`);f[name]=u8.subarray(p,p+sz);p+=sz}
  return f}
+/* Meditron signal repair (only used for .mdt). Seen in a study recorded with strong mains interference (checked against its own .eeg, 12/2026):
+ 1) the last sample of every page repeats the one before it (all channels, every page): rebuilt from its neighbours;
+ 2) the mains interference was amplitude-modulated at exactly 6 Hz of the sample clock, so besides 60 Hz it had lines at 60 ± 6k Hz (6 to 126 Hz)
+    that a 60 Hz notch leaves in place. The lines fm + k·d are fitted and subtracted in 4 s windows (fm tracked per window), which removes only
+    those narrow lines. The short spikes 6 times per second that remain are also in the printout of the Meditron software and are kept.
+ Each step only runs when the file shows the pattern; a clean study is left as it is. */
+function fftMag(x){const n=x.length,re=Float64Array.from(x),im=new Float64Array(n);
+ for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){const t=re[i];re[i]=re[j];re[j]=t}}
+ for(let len=2;len<=n;len<<=1){const a=-2*Math.PI/len,wr=Math.cos(a),wi=Math.sin(a),h=len>>1;
+  for(let i=0;i<n;i+=len){let cr=1,ci=0;for(let k=0;k<h;k++){const p=i+k,q=p+h,tr=re[q]*cr-im[q]*ci,ti=re[q]*ci+im[q]*cr;re[q]=re[p]-tr;im[q]=im[p]-ti;re[p]+=tr;im[p]+=ti;const t=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=t}}}
+ const m=new Float64Array(n/2+1);for(let k=0;k<=n/2;k++)m[k]=Math.hypot(re[k],im[k]);return m}
+/* finds modulated mains interference in the middle 32 s: {fm, d, P (samples per period of the modulation, whole number), ks (k of the lines fm + k·d),
+ on (channels that carry it), refs (strongest channels)} or null */
+function mdLines(sig,fs){
+ const N=sig[0].data.length,n=2**Math.floor(Math.log2(Math.min(N,fs*32)));if(n<fs*8)return null;
+ const s0=Math.floor((N-n)/2),bin=fs/n,w=new Float64Array(n);for(let i=0;i<n;i++)w[i]=.5-.5*Math.cos(2*Math.PI*i/n);
+ const S=sig.map(g=>{const d=g.data,x=new Float64Array(n);let m=0;for(let i=0;i<n;i++)m+=d[s0+i];m/=n;let e=0;for(let i=0;i<n;i++){x[i]=(d[s0+i]-m)*w[i];e+=x[i]*x[i]}return e>0?fftMag(x):null});
+ const pk=(A,f)=>{const j=Math.round(f/bin);let b=-1,v=0;for(let i=Math.max(1,j-3);i<=Math.min(A.length-2,j+3);i++)if(A[i]>v){v=A[i];b=i}return [v,b]};
+ const bg=(A,f)=>{const j=Math.round(f/bin),lo=Math.round(.4/bin),hi=Math.round(2/bin),v=[];for(let i=lo;i<=hi;i++){if(j-i>0)v.push(A[j-i]);if(j+i<A.length)v.push(A[j+i])}v.sort((a,b)=>a-b);return v[v.length>>1]||1e-9};
+ const snr=(A,f)=>A?pk(A,f)[0]/bg(A,f):0;
+ let best=null;for(const nom of [60,50])if(nom+2<fs/2)S.forEach((A,c)=>{if(!A)return;const [v,b]=pk(A,nom);if(b>0&&snr(A,b*bin)>10&&(!best||v>best.v))best={v,c,fm:b*bin}});
+ if(!best)return null;const fm=best.fm,on=S.map(A=>snr(A,fm)>3);
+ const refs=S.map((A,c)=>c).filter(c=>snr(S[c],fm)>10).sort((a,b)=>pk(S[b],fm)[0]-pk(S[a],fm)[0]).slice(0,2);
+ let bd=null;for(let d=1;d<=30;d+=bin){let sc=0;for(const c of refs)sc=Math.max(sc,Math.min(snr(S[c],fm-d),snr(S[c],fm+d)));if(!bd||sc>bd.sc)bd={sc,d}}
+ if(!bd||bd.sc<6)return null;
+ const ip=(A,f)=>{const b=pk(A,f)[1],y0=A[b-1],y1=A[b],y2=A[b+1],q=y0-2*y1+y2;return (b+(q?(y0-y2)/(2*q):0))*bin};
+ const A=S[best.c],d0=(ip(A,fm+bd.d)-ip(A,fm-bd.d))/2;
+ /* the modulation follows the sample clock: its period is a whole number of samples after q cycles (128 samples = 3 cycles of 6 Hz at 256 Hz) */
+ let P=0,q=1;for(;q<=32;q++){const x=fs*q/d0;if(x<=4096&&Math.abs(x-Math.round(x))<.02*q){P=Math.round(x);break}}
+ if(!P)return null;const d=fs*q/P,ks=[];
+ for(let k=-Math.ceil((fm+fs/2)/d);k<=Math.ceil(fs/2/d);k++){const f=Math.abs(fm+k*d);if(f>.5&&f<fs/2-1&&S.some((A,c)=>on[c]&&snr(A,f)>3))ks.push(k)}
+ return {fm,d,P,ks,on,refs}
+}
+/* subtracts the lines fm + k·d in 4 s Hann windows (50% overlap); samples marked in bad get no weight in the fit.
+ Projections use the period P: demodulate by fm, fold modulo P, then a P-point DFT gives every line at once. A line and a folded negative one closer
+ than 0.5 Hz are solved together (2 or 4 unknowns), as they cannot be told apart in 4 s. */
+function mdClean(sig,fs,L,bad){
+ const W=2**Math.round(Math.log2(fs*4)),H=W/2,N=sig[0].data.length,P=L.P;if(N<W)return;
+ const win=new Float64Array(W);for(let i=0;i<W;i++)win[i]=.5-.5*Math.cos(2*Math.PI*i/W);
+ /* hs(θ) = Σ win[n]·cos(θ(n-H)), from the Dirichlet kernel: win[n] = ½ + ½cos(2π(n-H)/W) */
+ const Dk=t=>{const z=Math.sin(t/2);return Math.abs(z)<1e-9?W:Math.sin(W*t/2)/z*Math.cos(t/2)},hs=t=>.5*Dk(t)+.25*Dk(t+2*Math.PI/W)+.25*Dk(t-2*Math.PI/W);
+ const chs=sig.map((g,c)=>c).filter(c=>L.on[c]),out=chs.map(()=>new Float64Array(N)),ws=new Float64Array(N),wt=new Float64Array(W);
+ const dr=new Float64Array(W),di=new Float64Array(W),Zr=new Float64Array(P),Zi=new Float64Array(P),Mr=new Float64Array(P),Mi=new Float64Array(P),r=new Float64Array(W);
+ /* e^{-i 2π k d j / fs} for every line k and fold index j (j measured from the window centre, which is a multiple of P away from j only if H%P==0, so use j-H) */
+ const K=L.ks.length,Er=[],Ei=[];for(const k of L.ks){const er=new Float64Array(P),ei=new Float64Array(P);for(let j=0;j<P;j++){const a=-2*Math.PI*k*L.d*(j-H)/fs;er[j]=Math.cos(a);ei[j]=Math.sin(a)}Er.push(er);Ei.push(ei)}
+ const starts=[];for(let s=0;s+W<=N;s+=H)starts.push(s);if(starts[starts.length-1]!==N-W)starts.push(N-W);
+ for(const s of starts){
+  let sw=0;for(let i=0;i<W;i++){wt[i]=bad[s+i]?0:win[i];sw+=wt[i]}
+  /* synthesis weights: Hann, but flat over the outer half of the first and last windows so the study's first and last samples are cleaned too */
+  const sy=s===0||s===N-W?Float64Array.from(win,(v,i)=>(s===0&&i<H)||(s===N-W&&i>=H)?1:v):win;
+  const mu=L.refs.map(c=>{let m=0;const d=sig[c].data;for(let i=0;i<W;i++)m+=wt[i]*d[s+i];return m/sw});
+  const ev=f=>{let p=0;L.refs.forEach((c,j)=>{const d=sig[c].data,dw=2*Math.PI*f/fs,cr=Math.cos(dw),ci=Math.sin(dw);let re=0,im=0,ur=1,ui=0;
+   for(let i=0;i<W;i++){const v=(d[s+i]-mu[j])*wt[i];re+=v*ur;im+=v*ui;const t=ur*cr-ui*ci;ui=ur*ci+ui*cr;ur=t}p+=re*re+im*im});return p};
+  let fm=L.fm,bv=-1;for(let f=L.fm-.3;f<=L.fm+.3;f+=.05){const p=ev(f);if(p>bv){bv=p;fm=f}}
+  for(let st=.025;st>.002;st/=2){const a=ev(fm-st),b=ev(fm+st);if(a>bv&&a>=b){bv=a;fm-=st}else if(b>bv){bv=b;fm+=st}}
+  {const dw=2*Math.PI*fm/fs;for(let i=0;i<W;i++){dr[i]=Math.cos(dw*(i-H));di[i]=-Math.sin(dw*(i-H))}}
+  /* clusters of lines with |f| closer than 0.5 Hz; real basis cos/sin(2π|f|(n-H)/fs) and its weighted Gram matrix (Cholesky) */
+  const ln=L.ks.map((k,ix)=>({ix,f:fm+k*L.d})).filter(o=>Math.abs(o.f)>.3&&Math.abs(o.f)<fs/2-.3).sort((a,b)=>Math.abs(a.f)-Math.abs(b.f)),cl=[];
+  for(const o of ln){const g=cl[cl.length-1];if(g&&Math.abs(o.f)-Math.abs(g[g.length-1].f)<.5)g.push(o);else cl.push([o])}
+  for(const g of cl){const m=g.length*2,G=[],F=g.map(o=>2*Math.PI*Math.abs(o.f)/fs);let tr=0;
+   /* Hann-weighted sums of cos·cos, sin·sin, cos·sin in closed form (the few zero-weight samples are left out of this approximation) */
+   for(let a=0;a<m;a++){G.push(new Float64Array(m));for(let b=0;b<=a;b++){const fa=F[a>>1],fb=F[b>>1],p=hs(fa-fb),q=hs(fa+fb);
+    G[a][b]=(a&1)===(b&1)?((a&1)?(p-q)/2:(p+q)/2):0}tr+=G[a][a]}
+   for(let a=0;a<m;a++)G[a][a]+=1e-6*tr/m;
+   for(let j=0;j<m;j++){let v=G[j][j];for(let k=0;k<j;k++)v-=G[j][k]*G[j][k];G[j][j]=Math.sqrt(Math.max(v,1e-12));for(let i=j+1;i<m;i++){let u=G[i][j];for(let k=0;k<j;k++)u-=G[i][k]*G[j][k];G[i][j]=u/G[j][j]}}
+   g.C=G}
+  const yr=new Float64Array(K),yi=new Float64Array(K),Cr=new Float64Array(K),Ci=new Float64Array(K);
+  chs.forEach((c,ci)=>{const d=sig[c].data;let m=0;for(let i=0;i<W;i++)m+=wt[i]*d[s+i];m/=sw;
+   /* Y_k = Σ wt·(x-m)·e^{-iω_k(n-H)}, ω_k = 2π(fm+k·d)/fs: demodulate, fold modulo P, DFT */
+   Zr.fill(0);Zi.fill(0);for(let i=0;i<W;i++){const v=wt[i]*(d[s+i]-m),j=i%P;Zr[j]+=v*dr[i];Zi[j]+=v*di[i]}
+   for(let k=0;k<K;k++){let a=0,b=0;const er=Er[k],ei=Ei[k];for(let j=0;j<P;j++){a+=Zr[j]*er[j]-Zi[j]*ei[j];b+=Zr[j]*ei[j]+Zi[j]*er[j]}yr[k]=a;yi[k]=b}
+   Cr.fill(0);Ci.fill(0);
+   for(const g of cl){const n=g.length*2,y=new Float64Array(n),C=g.C;
+    /* projections on cos and sin of |f|: for f>0, (Re Y, -Im Y); for f<0, (Re Y, Im Y) */
+    g.forEach((o,t)=>{y[2*t]=yr[o.ix];y[2*t+1]=o.f>0?-yi[o.ix]:yi[o.ix]});
+    for(let j=0;j<n;j++){let v=y[j];for(let k=0;k<j;k++)v-=C[j][k]*y[k];y[j]=v/C[j][j]}
+    for(let j=n-1;j>=0;j--){let v=y[j];for(let k=j+1;k<n;k++)v-=C[k][j]*y[k];y[j]=v/C[j][j]}
+    /* back to complex: α cos + β sin = Re(C e^{iω_k(n-H)}), C = α - iβ (f>0) or α + iβ (f<0) */
+    g.forEach((o,t)=>{Cr[o.ix]=y[2*t];Ci[o.ix]=o.f>0?-y[2*t+1]:y[2*t+1]})}
+   /* model(n) = Re(e^{i2πfm(n-H)/fs} · M[n mod P]), M[j] = Σ C_k e^{i2πk d (j-H)/fs} */
+   for(let j=0;j<P;j++){let a=0,b=0;for(let k=0;k<K;k++){const er=Er[k][j],ei=-Ei[k][j];a+=Cr[k]*er-Ci[k]*ei;b+=Cr[k]*ei+Ci[k]*er}Mr[j]=a;Mi[j]=b}
+   const o=out[ci];for(let i=0;i<W;i++){const j=i%P,mod=Mr[j]*dr[i]+Mi[j]*di[i];o[s+i]+=(d[s+i]-mod)*sy[i]}});
+  for(let i=0;i<W;i++)ws[s+i]+=sy[i]}
+ chs.forEach((c,ci)=>{const d=sig[c].data,o=out[ci];for(let i=0;i<N;i++)if(ws[i]>1e-3)d[i]=o[i]/ws[i]})
+}
+/* linear interpolation over each run of bad samples */
+function mdFill(sig,bad){const N=bad.length;for(const g of sig){const d=g.data;for(let i=0;i<N;i++){if(!bad[i])continue;let j=i;while(j<N&&bad[j])j++;
+ const a=i>0?d[i-1]:(j<N?d[j]:0),b=j<N?d[j]:a;for(let k=i;k<j;k++)d[k]=a+(b-a)*(k-i+1)/(j-i+1);i=j}}}
 function parseMeditron(buf){
  const u8=new Uint8Array(buf);if(!isMeditron(u8))throw new Error('Arquivo .mdt não parece ser da Meditron');
  const F=mdFiles(u8),warn=[],txt=k=>F[k]?td.decode(F[k]):'';
@@ -1255,6 +1343,12 @@ function parseMeditron(buf){
  for(let c=0;c<nch;c++){const d=new Float32Array(P*ps);
   for(let p=0;p<P;p++){let q=(p*nch+c)*ps*2;for(let i=0;i<ps;i++,q+=2)d[p*ps+i]=dv.getInt16(q,true)*MD_UV}
   sig.push({label:lab[c+1]||`Canal ${c+1}`,unit:'µV',fs,data:d})}
+ /* signal repair (see above): held last sample of each page, modulated mains interference */
+ let note='';if(P>=4){const bad=new Uint8Array(P*ps),live=sig.filter(g=>g.data.some(v=>v!==g.data[0]));
+  if(live.length&&live.every(g=>{for(let p=0;p<P;p++)if(g.data[p*ps+ps-1]!==g.data[p*ps+ps-2])return false;return true}))for(let p=0;p<P;p++)bad[p*ps+ps-1]=1;
+  const L=mdLines(sig,fs);
+  if(L){mdClean(sig,fs,L,bad);note=`Interferência elétrica forte (${Math.round(L.fm)} Hz modulada a ${+L.d.toFixed(1)} Hz) removida do sinal.`}
+  mdFill(sig,bad)}
  /* time: date from the .datest + time of the first page; pauses from time jumps between pages */
  const y=+tag('anio')||2000,mo=+tag('mes')||1,dy=+tag('dia')||1,hm=pg=>{const m=/^(\d\d?):(\d\d):(\d\d)$/.exec(pg&&pg.hms||'');return m?(+m[1]*3600+ +m[2]*60+ +m[3]):null};
  const h0=hm(pages[0]),w0=new Date(y,mo-1,dy).getTime()+(h0??0)*1000,bt=[[0,w0]],ann=[];let extra=0,st=null,prev=h0;
@@ -1265,7 +1359,7 @@ function parseMeditron(buf){
  if(!np)warn.push('sem horários por página');
  const clock=t=>{let lo=0,hi=bt.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(bt[m][0]<=t)lo=m;else hi=m-1}return new Date(bt[lo][1]+(t-bt[lo][0])*1000)};
  const sx=tag('sexo').toUpperCase(),ap=tag('apellido'),no=tag('nombres');
- return {name:[ap,no].filter(Boolean).join(', '),start:new Date(w0),dur:P*pd,signals:sig,ann,src:'Meditron',clock,warn:warn.join('; '),
+ return {name:[ap,no].filter(Boolean).join(', '),start:new Date(w0),dur:P*pd,signals:sig,ann,src:'Meditron',clock,warn:warn.join('; '),note,
   hsex:sx==='F'?'Feminino':sx==='M'?'Masculino':'',hbirth:'',hage:/^\d+$/.test(tag('edad'))?tag('edad'):''}
 }
 
@@ -1582,7 +1676,7 @@ async function unpackArchive(file,AR,lim=ARC_LIM){
 const EMBED_PARENT='https://corticalis.com.br';
 const embedPortOk=(ev,parent)=>{const d=ev&&ev.data;return !!ev&&!!parent&&ev.origin===EMBED_PARENT&&ev.source===parent&&!!d&&d.type==='corticalis:port'&&d.v===1&&!!ev.ports&&ev.ports.length===1};
 const embedOpenMsg=d=>!!d&&d.type==='open'&&d.v===1&&d.bytes instanceof ArrayBuffer&&d.bytes.byteLength>0&&/^exame\.(zip|rar)$/.test(d.name);
-if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,zipFiles,readEXP,expWant,parseICelera,isICelera,readMDB,parseNatus,isNatus,parseEMSA,isEMSA,emHOR,emLBK,parseMeditron,isMeditron,parseNK,isNK,nkLOG,nkPNT,nk21E,nsUnzip,nrbfAll,sqlRows,nsWall,nsEvents,parseNeurosoft,readNSPack,nsWant,nxERD,nxENT,nxSTC,nxSNC,nxETC,isBW,parseBW,fotoTrains,fotoHz,xmlText,readEvt,readFas,buildMontage,derive,applyFilters,canon,ARC_LIM,isArchive,arcName,arcMsg,unpackArchive,EMBED_PARENT,embedPortOk,embedOpenMsg};return}
+if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,zipFiles,readEXP,expWant,parseICelera,isICelera,readMDB,parseNatus,isNatus,parseEMSA,isEMSA,emHOR,emLBK,parseMeditron,isMeditron,mdLines,mdClean,mdFill,fftMag,parseNK,isNK,nkLOG,nkPNT,nk21E,nsUnzip,nrbfAll,sqlRows,nsWall,nsEvents,parseNeurosoft,readNSPack,nsWant,nxERD,nxENT,nxSTC,nxSNC,nxETC,isBW,parseBW,fotoTrains,fotoHz,xmlText,readEvt,readFas,buildMontage,derive,applyFilters,canon,ARC_LIM,isArchive,arcName,arcMsg,unpackArchive,EMBED_PARENT,embedPortOk,embedOpenMsg};return}
 /* ===== Synthetic DEMO ===== */
 function demo(){
  const fs=256,T=120,N=fs*T,names='FP1 FP2 F7 F3 FZ F4 F8 T3 C3 CZ C4 T4 T5 P3 PZ P4 T6 O1 O2 A1 A2'.split(' ');
@@ -1728,7 +1822,7 @@ async function openFiles(list,pick,inner){const fs=[...list];openErr='';if(!fs.l
    const ff=pick(/\.fft$/i);if(ff){const ep=readFFT(await ff.arrayBuffer());const ok=ep.filter(x=>x.t<r.dur&&r.clock(x.t).toTimeString().slice(0,8)===x.clk);r.fft=ok.length===ep.length&&ok.length?ok.map(x=>x.t):[];if(ep.length&&!r.fft.length)setTimeout(()=>flash('O .fft não é deste exame: mapa em modo automático'),400)}}
   else if(ice){const b=base(ice),md=fs.find(f=>/\.mdb$/i.test(f.name)&&base(f)===b)||(ices.length===1&&fs.filter(f=>/\.mdb$/i.test(f.name)).length===1?fs.find(f=>/\.mdb$/i.test(f.name)):null);
    r=parseICelera(await ice.arrayBuffer(),{mdb:md&&await md.arrayBuffer()});nm=ice.name;if(r.note){const n=r.note;setTimeout(()=>flash(n,6000),400)}}
-  else if(md){r=parseMeditron(await md.arrayBuffer());nm=md.name}
+  else if(md){$('meta').textContent='Lendo o exame Meditron…';await new Promise(f=>setTimeout(f,30));r=parseMeditron(await md.arrayBuffer());nm=md.name;if(r.note){const n=r.note;setTimeout(()=>flash(n,6000),400)}}
   else if(ns){$('meta').textContent='Descompactando o .nspack…';r=await readNSPack(await ns.arrayBuffer());nm=ns.name;if(r.note){const n=r.note;setTimeout(()=>flash(n,6000),400)}}
   else if(nsd){const ent={};for(const f of fs)if(nsWant(f.name))ent[f.name]=new Uint8Array(await f.arrayBuffer());r=parseNeurosoft(ent);nm='Neurosoft.DB';if(r.note){const n=r.note;setTimeout(()=>flash(n,6000),400)}}
   else if(nx){const st=nxStem(nx),of=f=>nxStem(f)===st,one=re=>fs.find(f=>of(f)&&re.test(f.name)),buf=async f=>f?await f.arrayBuffer():null,erd=[],etc={};

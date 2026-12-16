@@ -92,6 +92,26 @@ jumps match the segments in `.tmi` and the page times printed in the Meditron
 PDF (page numbers in the PDF start at 1). The reader shows a state change as
 an event.
 
+## Signal repair
+
+Seen in a second study (December 2026), recorded with strong mains interference. The reader repairs the signal while opening the
+file, and only when the file shows each pattern:
+
+- **Repeated last sample.** In every page and every channel, the last sample equals the one before it. A model fit across the page
+  boundary shows that the time axis is intact (512 samples per 2 s page) and that the last value was held, not inserted. The reader
+  rebuilds that sample by interpolation. With strong interference the held value made a spike every 2 s.
+- **Modulated mains interference.** The 60 Hz interference was amplitude-modulated at 6.000 Hz of the sample clock (the spacing stays
+  6.000 Hz while the mains frequency drifts between 59.93 and 60.09 Hz). This puts lines at 60 ± 6k Hz, from about 6 Hz up to 126 Hz,
+  up to 90 µV at 66 Hz. A 60 Hz notch removes only the center line, so the trace was unreadable at 0.53–70 Hz. The reader finds the
+  mains frequency and the modulation spacing in the middle 32 s of the study, then fits and subtracts the lines fm + k·d in 4 s windows,
+  with fm tracked per window. With a synthetic test (real low-noise channels plus the interference taken from noisy channels), the
+  EEG band power is unchanged (ratio 1.00 in 1–4, 7–13, 14–16 and 20–22 Hz) and the leftover error is about 1 µV RMS.
+- Short spikes 6 times per second at fixed positions in the page remain. They are in the printout of the Meditron software too, so
+  they are kept. A 35–40 Hz high-cut filter makes them smaller, as in that printout (the study's `.mon` shows 0.1–40 Hz and notch 60).
+
+The Meditron printout of that study was made at 100 µV per channel with a 40 Hz high-cut filter, which is why it looked readable
+in the vendor software.
+
 ## Open questions
 
 - How photic stimulation is stored. The `FOTO` channel is flat (-2) in the
