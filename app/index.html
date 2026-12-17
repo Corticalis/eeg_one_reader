@@ -1617,12 +1617,14 @@ function qeeg(rec,opt={}){
  let starts=(opt.epochs||[]).filter(t=>t>=0&&t*fs+L<=N),mode=opt.mode||'manual';
  if(!starts.length){mode='auto';const ex=[];const hv=rec.ann.filter(a=>/HV|hiperp|HPN/i.test(a.text)).map(a=>a.t);if(hv.length)ex.push([Math.min(...hv)-2,Math.max(...hv)+60]);
   rec.ann.filter(a=>/foto|FEI|FOT|ELI/i.test(a.text)).forEach(a=>ex.push([a.t-2,a.t+30]));
-  for(let t=5;t*fs+L<=N&&starts.length<150;t+=2)if(!ex.some(([a,b])=>t+2>a&&t<b))starts.push(t)}
+  for(let t=5;t*fs+L<=N;t+=2)if(!ex.some(([a,b])=>t+2>a&&t<b))starts.push(t)}
  const A=chs.map(()=>new Float64Array(K));let n=0,rej=0;const x=new Float64Array(L),h=(L-1)/2,sxx=L*(L*L-1)/12;
  /* The artifact gate (300 µV peak to peak) looks at the 0.5-32 Hz content only: iCelera and other raw
     recordings carry mains noise of 1-2 mV that the device filters on screen but that is still in the file. */
  const RE=new Float64Array(K),IM=new Float64Array(K);
- for(const t of starts){const i0=Math.floor(t*fs);const segs=[];let bad=false;
+ /* Automatic mode walks the whole exam until it has 150 clean epochs. It used to stop after the first 150
+    candidates (5 minutes), so a sleep recording whose first minutes were all over the gate gave no map at all. */
+ for(const t of starts){if(mode==='auto'&&n>=150)break;const i0=Math.floor(t*fs);const segs=[];let bad=false;
   for(const c of chs){const d=rec.signals[by[c]].data;let sy=0,sxy=0;const y=new Float64Array(L);
    for(let i=0;i<L;i++){const v=d[i0+i]-(ears?(A1[i0+i]+A2[i0+i])/2:0);y[i]=v;sy+=v;sxy+=(i-h)*v}
    const m=sy/L,b=sxy/sxx;for(let i=0;i<L;i++)y[i]-=m+b*(i-h);
