@@ -29,6 +29,11 @@ jobs:
       - name: Run parser tests (synthetic data only)
         run: node --test tests/*.test.js
 
+      - name: Lint the case-link CloudFormation template
+        run: |
+          pip install --quiet cfn-lint==1.*
+          cfn-lint --regions sa-east-1 -- share/cloudformation.yaml
+
       - name: Make sure no exam or patient files are tracked
         run: |
           bad=$(git ls-files | grep -Ei '\.(dat|edf|bdf|eeg|vhdr|vmrk|trc|cnt|set|fdt|e|pdf|png|gif|mp4|webm)$' | grep -v '^assets/brand/[^/]*\.png$' || true)

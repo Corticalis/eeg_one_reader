@@ -84,6 +84,14 @@ In the JSON editor this is `"status": "404-200"`. Do not use `"404"`: that is
 
 Existing files (`/`, `/robots.txt`, `/favicon.ico`) are still served normally.
 
+## Case links (casos.leitoreeg.app)
+
+Sharing by link needs a separate, small AWS stack in sa-east-1 (S3, CloudFront,
+one Lambda function, one DynamoDB table). It is deployed with
+`share/deploy.sh`, not by Amplify. See [SHARING.md](SHARING.md#deploying).
+Until it exists, **Gerar link** shows a connection error and everything else
+works as before.
+
 ## After publishing
 
 - `https://leitoreeg.app` loads over HTTPS, `https://www.leitoreeg.app`

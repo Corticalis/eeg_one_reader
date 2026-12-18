@@ -18,6 +18,14 @@ These rules come from the project owner and apply to every change.
   (`connect-src 'none'`). Opened directly, `leitoreeg.app` works as before.
   In embed mode the supporter screen and the **Limpar dados** button are not
   shown; the first-run notice and the "não é laudo" footer stay.
+- **Case links** ([SHARING.md](SHARING.md)) are the one exception to "nothing
+  leaves the device", and only when the user clicks **Gerar link para celular**:
+  an anonymized case is encrypted on the device (AES-256-GCM, fresh key) and
+  only the encrypted bytes are stored, for 7 days, at
+  `https://casos.leitoreeg.app`. The key stays in the link after the `#` and
+  never reaches a server. The reader page keeps `connect-src 'none'`; network
+  access lives only in two transport pages on that origin, framed by the
+  reader. Identified exams cannot be shared this way.
 - Exam data is not persisted. Only harmless preferences (such as the Anonymize
   switch) may be stored in `localStorage`.
 - The qEEG view is visualization only.
