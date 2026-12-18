@@ -137,15 +137,15 @@ test('edge function: serves only the two pages and well-formed, unexpired case i
 // Upload function, with a fake DynamoDB that implements the conditional counters.
 async function lambda() { return import(path.join(root, 'share', 'lambda', 'index.mjs')); }
 function fakeDDB() {
-  const items = new Map();
-  return { items, update: async (p) => {
+  const items = new Map(), records = new Map();
+  return { items, records, put: async (p) => { records.set(p.Item.id.S, p.Item); }, update: async (p) => {
     const pk = p.Key.pk.S, it = items.get(pk) || { n: 0, b: 0 }, v = p.ExpressionAttributeValues;
     const lim = +v[':lim'].N, limb = v[':limb'] ? +v[':limb'].N : Infinity;
     if (items.has(pk) && !(it.n < lim && it.b <= limb)) throw Object.assign(new Error('x'), { name: 'ConditionalCheckFailedException' });
     items.set(pk, { n: it.n + 1, b: it.b + +v[':s'].N, ttl: +v[':ttl'].N });
   } };
 }
-const env = { BUCKET: 'leitoreeg-casos-123', REGION: 'sa-east-1', TABLE: 't', SALT: 's'.repeat(32), ORIGIN: 'https://casos.leitoreeg.app', DAYS: '7', IP_HOUR: '3', IP_DAY: '5', ALL_DAY: '100' };
+const env = { BUCKET: 'leitoreeg-casos-123', REGION: 'sa-east-1', TABLE: 't', RECORDS: 'r', SALT: 's'.repeat(32), ORIGIN: 'https://casos.leitoreeg.app', DAYS: '7', IP_HOUR: '3', IP_DAY: '5', ALL_DAY: '100' };
 const creds = async () => ({ accessKeyId: 'AKIDEXAMPLE', secretAccessKey: 'wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY', sessionToken: 'tok' });
 const ev = (body, o = {}) => ({ headers: { origin: 'https://casos.leitoreeg.app', ...(o.headers || {}) }, body: JSON.stringify(body),
   requestContext: { http: { method: o.method || 'POST', sourceIp: o.ip || '198.51.100.7' } } });
@@ -153,7 +153,8 @@ const ev = (body, o = {}) => ({ headers: { origin: 'https://casos.leitoreeg.app'
 test('upload function: checks origin, method and size, then signs a POST for exactly that size', async () => {
   const { makeHandler } = await lambda();
   const now = new Date('2026-12-18T21:30:00Z');
-  const h = makeHandler({ env, ddb: fakeDDB(), creds, now: () => now });
+  const ddb = fakeDDB();
+  const h = makeHandler({ env, ddb, creds, now: () => now });
   assert.strictEqual((await h(ev({ size: 1000 }, { headers: { origin: 'https://evil.example' } }))).statusCode, 403);
   assert.strictEqual((await h(ev({ size: 1000 }, { method: 'GET' }))).statusCode, 405);
   assert.strictEqual((await h(ev({ size: 'x' }))).statusCode, 400);
@@ -177,6 +178,19 @@ test('upload function: checks origin, method and size, then signs a POST for exa
   const k = hm(hm(hm(hm('AWS4wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY', '20261218'), 'sa-east-1'), 's3'), 'aws4_request');
   assert.strictEqual(j.fields['x-amz-signature'], hm(k, j.fields.policy).toString('hex'));
   assert.doesNotMatch(r.body, /198\.51\.100\.7/);
+  // access record for the Marco Civil (art. 15): only accepted uploads, kept for 183 days
+  assert.strictEqual(ddb.records.size, 1);
+  const rec = ddb.records.get(j.id);
+  assert.deepStrictEqual({ ip: rec.ip.S, at: rec.at.S, size: rec.size.N }, { ip: '198.51.100.7', at: '2026-12-18T21:30:00.000Z', size: '123456' });
+  assert.strictEqual(+rec.ttl.N, Math.floor(now.getTime() / 1000) + 183 * 86400);
+});
+
+test('upload function: no access record, no upload', async () => {
+  const { makeHandler } = await lambda();
+  const ddb = fakeDDB();
+  ddb.put = async () => { throw Object.assign(new Error('x'), { name: 'ProvisionedThroughputExceededException' }); };
+  const h = makeHandler({ env, ddb, creds });
+  assert.strictEqual((await h(ev({ size: 1000 }))).statusCode, 500);
 });
 
 test('upload function: per-IP and global quotas', async () => {
@@ -191,7 +205,8 @@ test('upload function: per-IP and global quotas', async () => {
   assert.strictEqual((await h(ev({ size: 1000 }))).statusCode, 200);
   assert.strictEqual((await h(ev({ size: 1000 }))).statusCode, 200);
   assert.strictEqual((await h(ev({ size: 1000 }))).statusCode, 429);          // 5 per day
-  for (const k of ddb.items.keys()) assert.doesNotMatch(k, /198|203/);       // IPs are never stored
+  for (const k of ddb.items.keys()) assert.doesNotMatch(k, /198|203/);       // quota counters hold only IP hashes
+  assert.strictEqual(ddb.records.size, 6);                                     // one access record per accepted upload
   const g = makeHandler({ env: { ...env, ALL_DAY: '100', ALL_DAY_BYTES: '5000' }, ddb: fakeDDB(), creds, now: () => t });
   assert.strictEqual((await g(ev({ size: 3000 }, { ip: '1.1.1.1' }))).statusCode, 200);
   assert.strictEqual((await g(ev({ size: 3000 }, { ip: '2.2.2.2' }))).statusCode, 503); // 5000 bytes per day in total

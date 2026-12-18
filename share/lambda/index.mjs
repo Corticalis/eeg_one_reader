@@ -2,7 +2,11 @@
 // It never sees exam data: it receives only the size of a sealed case, checks the quotas and
 // answers with a new case id and a one-time pre-signed S3 POST for exactly that many bytes.
 //
-// Environment: BUCKET, REGION, TABLE, SALT, ORIGIN (https://casos.leitoreeg.app),
+// Every accepted upload is also recorded (case id, IP address, time, size) in a separate table for
+// 6 months, as access records required by the Marco Civil da Internet (Lei 12.965/2014, art. 15).
+// The quota counters keep using salted IP hashes.
+//
+// Environment: BUCKET, REGION, TABLE, RECORDS, RECORD_DAYS, SALT, ORIGIN (https://casos.leitoreeg.app),
 // MAX_BYTES, DAYS, IP_HOUR, IP_DAY, ALL_DAY, ALL_DAY_BYTES.
 import crypto from 'node:crypto';
 
@@ -10,6 +14,7 @@ const POST_TTL_S = 300;
 
 export const conf = (env) => ({
   bucket: env.BUCKET, region: env.REGION || 'sa-east-1', table: env.TABLE, salt: env.SALT || '',
+  records: env.RECORDS, recordDays: +env.RECORD_DAYS || 183,
   origin: env.ORIGIN || 'https://casos.leitoreeg.app',
   maxBytes: +env.MAX_BYTES || 40 * 1024 * 1024 + 32, days: +env.DAYS || 7,
   ipHour: +env.IP_HOUR || 10, ipDay: +env.IP_DAY || 30, allDay: +env.ALL_DAY || 300, allDayBytes: +env.ALL_DAY_BYTES || 5 * 1024 ** 3,
@@ -90,6 +95,16 @@ export function makeHandler({ env, ddb, creds, now = () => new Date(), rnd }) {
       return res(500, { error: 'server' });
     }
     const id = newId(t, c.days, rnd);
+    // Access record (Marco Civil, art. 15): no record, no upload.
+    try {
+      await ddb.put({ TableName: c.records, Item: {
+        id: { S: id }, ip: { S: ip }, at: { S: t.toISOString() }, size: { N: String(size) },
+        ttl: { N: String(Math.floor(t.getTime() / 1000) + c.recordDays * 86400) } },
+      ConditionExpression: 'attribute_not_exists(id)' });
+    } catch (e) {
+      console.error('record', e && e.name);
+      return res(500, { error: 'server' });
+    }
     const post = presignPost({ bucket: c.bucket, region: c.region, key: 'c/' + id, size, now: t, creds: await creds() });
     return res(200, { id, url: post.url, fields: post.fields });
   };
@@ -99,11 +114,11 @@ export function makeHandler({ env, ddb, creds, now = () => new Date(), rnd }) {
 let real = null;
 export const handler = async (event) => {
   if (!real) {
-    const { DynamoDBClient, UpdateItemCommand } = await import('@aws-sdk/client-dynamodb');
+    const { DynamoDBClient, UpdateItemCommand, PutItemCommand } = await import('@aws-sdk/client-dynamodb');
     const client = new DynamoDBClient({});
     real = makeHandler({
       env: process.env,
-      ddb: { update: (p) => client.send(new UpdateItemCommand(p)) },
+      ddb: { update: (p) => client.send(new UpdateItemCommand(p)), put: (p) => client.send(new PutItemCommand(p)) },
       creds: async () => ({ accessKeyId: process.env.AWS_ACCESS_KEY_ID, secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY, sessionToken: process.env.AWS_SESSION_TOKEN }),
     });
   }

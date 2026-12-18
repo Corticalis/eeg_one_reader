@@ -634,7 +634,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
  <p class="mut" id="Ainfo"></p>
  <p class="aviso">Ao enviar em grupos, não escreva nome, iniciais, cidade ou detalhes do paciente na mensagem: o contexto da conversa identifica mais que o arquivo.</p>
  <div class="row"><button id="Acaso" title="Para grupos e aulas: abre o exame, troca montagem, filtro e sensibilidade, mas sem laudo, mapa ou edição. Mais leve e adaptado ao celular">Exportar caso (só visualização)</button><button id="Ahtml" title="Um único arquivo .html com o leitor e o exame: quem recebe dá dois cliques e o traçado já abre">Exportar HTML já aberto</button><button id="Ago" class="pri">Exportar EDF anônimo</button></div>
- <div class="row"><button id="Alink" class="pri exp" title="Cifra o caso neste aparelho e gera um link que abre com um toque no celular. O caso fica guardado cifrado por 7 dias">Gerar link para celular (7 dias)</button></div>
+ <div class="row"><button id="Alink" class="pri exp" title="Cifra o caso neste aparelho e gera um link que abre com um toque no celular. O caso fica guardado cifrado por 7 dias; o IP e o horário do envio ficam registrados por 6 meses (Marco Civil)">Gerar link para celular (7 dias)</button></div>
 </div></div>
 <div class="dlg" id="dlgL" hidden><div class="box wide">
  <h3>Exportar telas e mapa (PDF) <button id="Lclose" aria-label="Fechar">✕</button></h3>
@@ -660,6 +660,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
  <div id="Sok" hidden>
   <label>Link (quem tiver o link completo abre o caso) <input id="Slink" type="text" readonly></label>
   <p class="aviso">O caso fica guardado <b>cifrado</b> e é apagado em <b id="Sexp"></b>. Ninguém, nem o Leitor EEG, consegue abrir sem este link. Não escreva nome, iniciais, cidade ou detalhes do paciente na mensagem.</p>
+  <p class="mut">Como exige o Marco Civil da Internet, o endereço IP e o horário do envio ficam registrados por 6 meses, sem o conteúdo do caso.</p>
   <div class="row"><button id="Scopy">Copiar link</button><button id="Sshare" class="pri" hidden>Compartilhar</button></div>
  </div>
 </div></div>

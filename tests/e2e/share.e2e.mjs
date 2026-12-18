@@ -23,7 +23,7 @@ const pageCSP = tpl.match(/ContentSecurityPolicy: !Sub "([^"]+)"/)[1]
 const edge = new Function(read('share/edge/viewer-request.js') + ';return handler')();
 const store = new Map();
 const items = new Map();
-const ddb = { update: async (p) => { const k = p.Key.pk.S, it = items.get(k) || { n: 0 }; items.set(k, { n: it.n + 1 }); } };
+const ddb = { put: async () => {}, update: async (p) => { const k = p.Key.pk.S, it = items.get(k) || { n: 0 }; items.set(k, { n: it.n + 1 }); } };
 const lambda = makeHandler({ env: { BUCKET: 'leitoreeg-casos-1', REGION: 'sa-east-1', TABLE: 't', SALT: 'x'.repeat(32) }, ddb,
   creds: async () => ({ accessKeyId: 'AKID', secretAccessKey: 'SECRET' }) });
 const seen = { lambda: [], s3: [] };

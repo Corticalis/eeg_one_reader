@@ -26,6 +26,11 @@ read a case.
 - At most **40 MiB** per case (encrypted). The dialog offers an excerpt
   (from minute / to minute) for longer exams.
 - The button is available in embed mode (inside Corticalis) as well.
+- **Access records (Marco Civil da Internet, art. 15)**: each accepted upload
+  is recorded with the case id, the sender's IP address, the time (UTC) and
+  the size, and kept for **6 months** (183 days), separately from the content.
+  The dialog tells the sender. Downloads are not recorded. Lambda function URLs
+  do not expose the client's source port, so it is not recorded.
 
 ## Flow
 
@@ -91,7 +96,8 @@ Everything is in one CloudFormation stack, `leitoreeg-casos`, in sa-east-1
 | S3 bucket `leitoreeg-casos-<account>` | Sealed cases in `c/<id>` and the two pages in `site/`. Private, Block Public Access, SSE-S3, lifecycle deletes `c/` after 9 days, CORS POST only from `https://casos.leitoreeg.app` |
 | CloudFront `casos.leitoreeg.app` | Serves the pages and the cases through Origin Access Control. A CloudFront Function (`share/edge/viewer-request.js`) allows only `/enviar`, `/baixar` and well-formed ids, and answers 410 after the last valid day. Cases are served as `attachment` with `nosniff` and a sandbox CSP |
 | Lambda `leitoreeg-casos-upload` + function URL | Checks the `Origin`, the size and the quotas, and signs the S3 POST (`share/lambda/index.mjs`, no dependencies besides the runtime's AWS SDK) |
-| DynamoDB `leitoreeg-casos-cotas` | Counters per hashed IP (salted, daily) and per day, with a 2-day TTL. IP addresses are never stored |
+| DynamoDB `leitoreeg-casos-cotas` | Counters per hashed IP (salted, daily) and per day, with a 2-day TTL. No IP addresses |
+| DynamoDB `leitoreeg-casos-registros` | Access records of uploads (case id, IP, time, size), deleted by TTL after 183 days. Encrypted at rest, deletion protection on, kept if the stack is deleted. Only the upload function can write; reading it is a manual, audited action in the AWS console, for court orders or abuse reports. An upload is refused if its record cannot be written |
 | CloudWatch log group | Upload function logs, 7-day retention |
 
 Quotas (environment of the upload function): 10 uploads per IP per hour, 30
@@ -136,7 +142,8 @@ If the account's Lambda concurrency limit is 10 (new accounts), set
 `aws cloudformation deploy --parameter-overrides ReservedConcurrency=0`.
 
 To remove everything: empty the bucket, then delete the `leitoreeg-casos`
-stack.
+stack. The access-records table is kept on purpose (its records must last 6
+months); delete it by hand after that, turning off its deletion protection.
 
 ## Testing
 

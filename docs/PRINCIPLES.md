@@ -25,7 +25,9 @@ These rules come from the project owner and apply to every change.
   `https://casos.leitoreeg.app`. The key stays in the link after the `#` and
   never reaches a server. The reader page keeps `connect-src 'none'`; network
   access lives only in two transport pages on that origin, framed by the
-  reader. Identified exams cannot be shared this way.
+  reader. Identified exams cannot be shared this way. As the Marco Civil da
+  Internet requires, the IP address and time of each upload (never the
+  content) are kept for 6 months; nothing is recorded about who opens a case.
 - Exam data is not persisted. Only harmless preferences (such as the Anonymize
   switch) may be stored in `localStorage`.
 - The qEEG view is visualization only.
