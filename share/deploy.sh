@@ -13,7 +13,34 @@ export AWS_REGION="$REGION" AWS_DEFAULT_REGION="$REGION"
 
 python3 scripts/update-csp-hashes.py --check
 
-if aws cloudformation describe-stacks --stack-name "$STACK" >/dev/null 2>&1; then
+# Refuse placeholders and typos before anything is created.
+if [ -n "${CERT_ARN:-}" ] && ! printf '%s' "$CERT_ARN" | grep -Eq '^arn:aws:acm:us-east-1:[0-9]{12}:certificate/[0-9a-f-]{36}$'; then
+  echo "CERT_ARN must be the ARN of an ACM certificate in us-east-1 (arn:aws:acm:us-east-1:<account>:certificate/<id>)." >&2; exit 1
+fi
+if [ -n "${HOSTED_ZONE_ID:-}" ] && ! printf '%s' "$HOSTED_ZONE_ID" | grep -Eq '^Z[A-Z0-9]{8,32}$'; then
+  echo "HOSTED_ZONE_ID must be a Route 53 hosted zone id (Z followed by letters and digits)." >&2; exit 1
+fi
+if [ -n "${CERT_ARN:-}" ]; then
+  st=$(aws acm describe-certificate --region us-east-1 --certificate-arn "$CERT_ARN" --query Certificate.Status --output text 2>/dev/null || echo MISSING)
+  [ "$st" = ISSUED ] || { echo "The certificate is $st; wait until ACM shows it as Issued." >&2; exit 1; }
+fi
+
+STATUS=$(aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].StackStatus' --output text 2>/dev/null || echo NONE)
+case "$STATUS" in
+  ROLLBACK_COMPLETE|ROLLBACK_FAILED|DELETE_FAILED)
+    echo "Stack $STACK is in $STATUS after a failed first deploy. Delete it and the retained access-records table, then run again:" >&2
+    echo "  aws cloudformation delete-stack --stack-name $STACK && aws cloudformation wait stack-delete-complete --stack-name $STACK" >&2
+    echo "  aws dynamodb update-table --table-name leitoreeg-casos-registros --no-deletion-protection-enabled && aws dynamodb delete-table --table-name leitoreeg-casos-registros" >&2
+    exit 1;;
+  *_IN_PROGRESS) echo "Stack $STACK is $STATUS; wait for it to finish." >&2; exit 1;;
+esac
+if [ "$STATUS" = NONE ] && aws dynamodb describe-table --table-name leitoreeg-casos-registros >/dev/null 2>&1; then
+  echo "Table leitoreeg-casos-registros already exists without the stack (left by a failed deploy). If it is empty, delete it:" >&2
+  echo "  aws dynamodb update-table --table-name leitoreeg-casos-registros --no-deletion-protection-enabled && aws dynamodb delete-table --table-name leitoreeg-casos-registros" >&2
+  exit 1
+fi
+
+if [ "$STATUS" != NONE ]; then
   OVERRIDES=""
   [ -n "${CERT_ARN:-}" ] && OVERRIDES="$OVERRIDES CertificateArn=$CERT_ARN"
   [ -n "${HOSTED_ZONE_ID:-}" ] && OVERRIDES="$OVERRIDES HostedZoneId=$HOSTED_ZONE_ID"
