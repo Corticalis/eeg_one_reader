@@ -1,10 +1,12 @@
 # Case links (sharing an anonymized case by link)
 
-Phones refuse to open HTML files larger than about 10 MB, and WhatsApp on the
-iPhone shows HTML attachments in a preview that does not run the reader. So,
-besides the HTML "case" file, the reader can share an anonymized case as a
-link: `https://leitoreeg.app/#caso=<id>.<key>`. It opens with one tap on any
-phone, and the case expires after 7 days.
+An anonymized case is shared as a link,
+`https://leitoreeg.app/#caso=<id>.<key>`, that opens with one tap on any phone
+or computer and expires after 7 days. It replaced the self-contained HTML
+"case" file, which phones refused above about 10 MB and which WhatsApp on the
+iPhone showed in a preview that does not run the reader. The anonymize dialog
+now offers only two outputs: **Gerar link para visualização** and **Exportar
+EDF anônimo**.
 
 The case is **encrypted on the sender's device**. Only the encrypted bytes are
 stored, at `https://casos.leitoreeg.app`; the key travels in the link after the
@@ -35,9 +37,9 @@ read a case.
 ## Flow
 
 1. The sender opens **Exportar anônimo**, optionally picks an excerpt, and
-   clicks **Gerar link para celular**.
+   clicks **Gerar link para visualização**.
 2. The reader builds the anonymized EDF, compresses it (delta + gzip, as the
-   HTML export does) and computes the size of the sealed file.
+   former HTML export did) and computes the size of the sealed file.
 3. The reader frames `https://casos.leitoreeg.app/enviar` out of sight and asks
    it to `reserve` that size. The page calls the upload function, which checks
    quotas and returns a new case id and a one-time pre-signed S3 POST for
@@ -48,8 +50,8 @@ read a case.
    **Compartilhar**.
 6. The recipient taps the link. `leitoreeg.app` removes the fragment from the
    address bar, frames `https://casos.leitoreeg.app/baixar`, receives the sealed
-   bytes, decrypts them and opens the case in the same view-only "case" mode as
-   the HTML export, with the same opening notice.
+   bytes, decrypts them and opens the case in the view-only "case" mode, with
+   the case opening notice.
 
 ## Sealed format
 

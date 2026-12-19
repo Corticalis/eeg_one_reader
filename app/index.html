@@ -625,16 +625,15 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 </div></div>
 <div class="dlg" id="dlgA" hidden><div class="box">
  <h3>Exportar exame anonimizado <button id="Aclose" aria-label="Fechar">✕</button></h3>
- <p class="mut">Gera uma cópia em EDF+ (abre em qualquer leitor de EEG) sem nome, nascimento e dados de cadastro. O traçado fica idêntico. O exame original não é alterado.</p>
+ <p class="mut">Gera um caso sem nome, nascimento e dados de cadastro, com o traçado idêntico. Compartilhe por link (abre com um toque no celular ou no computador) ou baixe em EDF+ (abre em qualquer leitor de EEG). O exame original não é alterado.</p>
  <label>Código do exame <input id="Acode" type="text"></label>
  <label class="ck"><input type="checkbox" id="Asex" checked> Manter sexo e idade (em anos)</label>
  <label class="ck"><input type="checkbox" id="Adate"> Manter data e hora do exame</label>
  <label class="ck"><input type="checkbox" id="Aev"> Incluir eventos, fases e anotações</label>
  <div class="rng"><label>Trecho: do minuto <input id="Afrom" type="number" min="0" step="0.5" inputmode="decimal"></label><label>ao minuto <input id="Ato" type="number" min="0" step="0.5" inputmode="decimal"></label></div>
  <p class="mut" id="Ainfo"></p>
- <p class="aviso">Ao enviar em grupos, não escreva nome, iniciais, cidade ou detalhes do paciente na mensagem: o contexto da conversa identifica mais que o arquivo.</p>
- <div class="row"><button id="Acaso" title="Para grupos e aulas: abre o exame, troca montagem, filtro e sensibilidade, mas sem laudo, mapa ou edição. Mais leve e adaptado ao celular">Exportar caso (só visualização)</button><button id="Ahtml" title="Um único arquivo .html com o leitor e o exame: quem recebe dá dois cliques e o traçado já abre">Exportar HTML já aberto</button><button id="Ago" class="pri">Exportar EDF anônimo</button></div>
- <div class="row"><button id="Alink" class="pri exp" title="Cifra o caso neste aparelho e gera um link que abre com um toque no celular. O caso fica guardado cifrado por 7 dias; o IP e o horário do envio ficam registrados por 6 meses (Marco Civil)">Gerar link para celular (7 dias)</button></div>
+ <p class="aviso">Ao enviar em grupos, não escreva nome, iniciais, cidade ou detalhes do paciente na mensagem: o contexto da conversa identifica mais que o exame.</p>
+ <div class="row"><button id="Ago">Exportar EDF anônimo</button><button id="Alink" class="pri exp" title="Cifra o caso neste aparelho e gera um link que abre com um toque no celular ou no computador. O caso fica guardado cifrado por 7 dias; o IP e o horário do envio ficam registrados por 6 meses (Marco Civil)">Gerar link para visualização</button></div>
 </div></div>
 <div class="dlg" id="dlgL" hidden><div class="box wide">
  <h3>Exportar telas e mapa (PDF) <button id="Lclose" aria-label="Fechar">✕</button></h3>
@@ -669,7 +668,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
 <li><b>Não gera laudo</b>, não é dispositivo médico e não tem registro na Anvisa.</li>
 <li>Não substitui o software oficial do aparelho.</li>
 <li>A interpretação do exame é sempre do médico. Mapas quantitativos têm caráter ilustrativo.</li>
-<li>Tudo roda neste aparelho: nenhum exame é enviado para a internet.</li>
+<li>Tudo roda neste aparelho: nenhum exame é enviado para a internet, exceto o caso anônimo e cifrado que você decidir compartilhar por link.</li>
 </ul><div class="row" style="justify-content:flex-end"><button class="pri" id="avisoOk">Li e concordo</button></div></dialog>
 <footer>
  <input id="tl" type="range" min="0" max="0" step="0.1" value="0" aria-label="Posição no exame">
@@ -732,8 +731,6 @@ return{version:VERSION,open};
 </script>
 <script>
 (()=>{
-/* clean copy of the page itself, used to export the reader with the exam embedded */
-const SRC0=(()=>{try{const d=document.documentElement.cloneNode(true),x=d.querySelector('#eegx');if(x){if(x.nextSibling&&x.nextSibling.nodeType===3)x.nextSibling.remove();x.remove()}return '<!DOCTYPE html>\n'+d.outerHTML}catch(e){return ''}})();
 /* ===== CORE (no DOM) ===== */
 const td=new TextDecoder('latin1');
 function parseEDF(buf){
@@ -2512,33 +2509,7 @@ function dzEnc(u8){const L=edfLayout(u8),W=(u8.length-L.hb)>>1,dv=new DataView(u
  const out=new Uint8Array(L.hb+2*W);out.set(u8.subarray(0,L.hb));for(let i=0;i<W;i++){out[L.hb+i]=w[i]&255;out[L.hb+W+i]=w[i]>>8}return out}
 function dzDec(u8){const L=edfLayout(u8),W=(u8.length-L.hb)>>1,out=new Uint8Array(L.hb+2*W),dv=new DataView(out.buffer),prev=new Int32Array(L.ns);out.set(u8.subarray(0,L.hb));let q=0,p=L.hb;
  for(let r=0;r<L.nr;r++)for(let k=0;k<L.ns;k++)for(let i=0;i<L.spr[k];i++,q++,p+=2){const z=u8[L.hb+q]|u8[L.hb+W+q]<<8;if(L.isA[k]){dv.setUint16(p,z,true);continue}const d=(z>>>1)^-(z&1),v=prev[k]+d;prev[k]=v;dv.setInt16(p,v,true)}return out}
-function b64(u8){let s='';for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return btoa(s)}
 async function gz(blob){if(typeof CompressionStream==='undefined')return null;return new Uint8Array(await new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer())}
-/* The site's CSP comes from HTTP headers, which a file opened from WhatsApp or a download folder does not have.
- So the exported copy carries its own policy in a <meta> tag: only its own inline scripts and styles run, and it
- can load nothing from the network. The exam payload is type="text/plain", so it is never executed. */
-async function withCSP(src){src=src.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>\n?/i,'');
- if(!(globalThis.crypto&&crypto.subtle))return src;
- const h={script:[],style:[]},re=/<(script|style)\b([^>]*)>([\s\S]*?)<\/\1>/gi;let m;
- while((m=re.exec(src))){const t=m[1].toLowerCase();if(t==='script'&&/src=|application\/json|text\/plain/i.test(m[2]))continue;
-  const d=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(m[3])));h[t].push(`'sha256-${b64(d)}'`)}
- const csp=`default-src 'none'; script-src ${h.script.join(' ')||"'none'"}; style-src ${h.style.join(' ')||"'none'"}; style-src-attr 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src data:; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`;
- return src.replace(/<meta charset="utf-8">/i,x=>x+`\n<meta http-equiv="Content-Security-Policy" content="${csp}">`)}
-async function expHTML(caso,b){if(!rec)return;if(!SRC0||!SRC0.includes('<script>\n(()=>{')){flash('Esta versão não consegue se copiar; use o EDF');return}
- const lbl=b.textContent;b.disabled=true;b.textContent='Gerando…';
- try{const o=anonOpts(),code=o.code;
-  const {data,gz:z}=await anonPack(o);
-  let src=SRC0;
-  src=src.replace(/<script>\/\* ===== libarchive[\s\S]*?<\/script>\s*/,'');
-  if(caso){src=src.replace(/<script>\/\*\* @license[\s\S]*?<\/script>\s*/,'').replace(/const LOGO="[^"]*"/,'const LOGO=""').replace(/const DEF=\{[\s\S]*?\};/,"const DEF={hdr:'',tit:'',tec:'',sig:''};").replace(/<title>[^<]*<\/title>/,'<title>'+code+' · caso para estudo</title>')}
-  const tag=`<script id="eegx" type="text/plain" data-fmt="dz1" data-caso="${caso?1:0}" data-gz="${z?1:0}" data-name="${code}.edf">${b64(data)}<\/script>\n`;
-  src=await withCSP(src);
-  const i=src.indexOf('<script>\n(()=>{'),html=src.slice(0,i)+tag+src.slice(i);
-  await saveBlob(new Blob([html],{type:'text/html'}),code+'.html',`${caso?'Caso':'HTML com o exame'} salvo (${(html.length/1e6).toFixed(1)} MB)`);$('dlgA').hidden=true;
-  /* phones refuse HTML files above about 10 MB */
-  if(html.length>9.5e6)setTimeout(()=>flash(`O arquivo tem ${(html.length/1e6).toFixed(1)} MB: celulares costumam recusar HTML acima de 10 MB. Para celular, use "Gerar link" ou exporte um trecho menor.`,8000),1800)}
- catch(e){flash('Erro: '+e.message)}finally{b.disabled=false;b.textContent=lbl}}
-$('Ahtml').onclick=()=>expHTML(false,$('Ahtml'));$('Acaso').onclick=()=>expHTML(true,$('Acaso'));
 /* ===== Case links: transport frame and "Gerar link" (docs/SHARING.md) ===== */
 const CASE_MSG={too_large:'O caso passou de 40 MB. Exporte um trecho menor.',quota:'Limite de envios atingido. Tente de novo mais tarde.',busy:'O serviço de casos está ocupado. Tente de novo em instantes.',expired:'Este caso expirou: os links valem 7 dias.',not_found:'Caso não encontrado. Ele pode ter expirado ou sido removido.',network:'Sem conexão com o serviço de casos. Verifique a internet e tente de novo.',bad_request:'O serviço de casos recusou o pedido. Tente de novo.',server:'Erro no serviço de casos. Tente de novo.',case_corrupt:'Link incompleto ou caso danificado. Confira se o link foi copiado inteiro.'};
 const caseErr=code=>Object.assign(new Error(code),{code});
@@ -2559,7 +2530,7 @@ function caseFrame(page){return new Promise((res,rej)=>{
    if(!wait)return;const w=wait;wait=null;clearTimeout(tm);if(d.type==='error')w.no(caseErr(d.code));else w.ok(d)};
   port.start();f.contentWindow.postMessage({type:'leitor:port',v:1},CASE_ORIGIN,[ch.port2]);res(fr)};
  window.addEventListener('message',on);document.body.appendChild(f)})}
-/* compressed anonymous EDF, as embedded in the exported HTML */
+/* compressed anonymous EDF (delta + gzip) for case links */
 async function anonPack(o){const dz=dzEnc(new Uint8Array(await writeEDF(o).arrayBuffer())),z=await gz(new Blob([dz]));return {data:z||dz,gz:!!z}}
 $('Alink').onclick=async()=>{if(!rec)return;let o;try{o=anonOpts()}catch(e){flash(e.message,3000);return}
  const b=$('Alink'),lbl=b.textContent,bar=$('Sbar'),st=$('Sst');let fr=null;
@@ -2615,11 +2586,11 @@ function casoIntro(){const d=document.createElement('div');d.className='dlg';d.i
  const lg=document.querySelector('.credits .clogo');if(lg)box.appendChild(lg.cloneNode(true));
  const h=document.createElement('h3');h.textContent='Caso para estudo · exame anonimizado';box.appendChild(h);
  const ul=document.createElement('ul'),src=document.querySelectorAll('#dlgAviso li');src.forEach(li=>ul.appendChild(li.cloneNode(true)));
- const li=document.createElement('li');li.innerHTML='<b>Este leitor nunca pede login, senha ou dados pessoais.</b> Se uma cópia pedir, apague o arquivo.';ul.appendChild(li);box.appendChild(ul);
+ const li=document.createElement('li');li.innerHTML='<b>Este leitor nunca pede login, senha ou dados pessoais.</b> Se alguma página pedir, feche-a: casos só abrem em leitoreeg.app.';ul.appendChild(li);box.appendChild(ul);
  const row=document.createElement('div');row.className='row';const b=document.createElement('button');b.className='pri';b.disabled=true;row.appendChild(b);box.appendChild(row);
  d.appendChild(box);document.body.appendChild(d);let n=3;const tick=()=>{if(n>0){b.textContent=`Li e concordo (${n})`;n--;setTimeout(tick,1000)}else{b.textContent='Li e concordo';b.disabled=false;b.focus()}};tick();
  b.onclick=()=>d.remove()}
-/* Open a shared case: the compressed EDF from an exported HTML (<script id="eegx">) or from a case link. */
+/* Open a shared case (case link): the compressed EDF, as written by anonPack. */
 const casoFail=(m,hint)=>{document.documentElement.classList.remove('caso');const c=$('empty');c.hidden=false;const cd=c.querySelector('.card');cd.textContent='';[['h2','Não consegui abrir o exame aqui'],['p',m],['p',hint]].forEach(([t,x])=>{if(!x)return;const e=document.createElement(t);e.textContent=x;cd.appendChild(e)})};
 async function casoLoad(u8,o){
  if(o.gz){let ok=null;if(typeof DecompressionStream!=='undefined'){try{ok=new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())}catch(e){ok=null}}u8=ok&&ok.length?ok:gunzip(u8)}
@@ -2627,16 +2598,9 @@ async function casoLoad(u8,o){
  const r=parseEDF(u8.buffer.byteLength===u8.length?u8.buffer:u8.slice().buffer);if(!r.signals.length)throw new Error('sem canais');r.sex=r.sex||'';r.birth='';
  load(r,o.name||'exame.edf');
  if(o.caso&&innerWidth<900){document.body.classList.add('noev');const land=innerWidth>innerHeight;$('page').value=land?'10':'5';$('sens').value=land?'30':'15';['page','sens'].forEach(i=>$(i).dispatchEvent(new Event('change')));if(!land&&innerWidth<700)setTimeout(()=>flash('Dica: gire o celular para ver melhor'),1500)}}
-(async()=>{const x=document.getElementById('eegx');if(!x)return;
- try{const caso=x.dataset.caso==='1';if(caso){document.documentElement.classList.add('caso');casoIntro()}
-  const b64s=x.textContent.replace(/\s+/g,'');let u8=null;
-  try{u8=new Uint8Array(await (await fetch('data:application/octet-stream;base64,'+b64s)).arrayBuffer())}catch(e){}
-  if(!u8||!u8.length){const s=atob(b64s);u8=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u8[i]=s.charCodeAt(i)}
-  await casoLoad(u8,{gz:x.dataset.gz==='1',fmt:x.dataset.fmt,name:x.dataset.name,caso})}
- catch(e){casoFail('Erro: '+((e&&e.message)||e),'No iPhone, abra pelo link no Safari. No computador, dê dois cliques no arquivo.')}})();
 /* Case link: https://leitoreeg.app/#caso=<id>.<key>. The key never leaves this page; the fragment is removed
  from the address bar at once. The sealed bytes come through the transport page (docs/SHARING.md). */
-(async()=>{if(EMBED||document.getElementById('eegx'))return;const L=caseLinkParse(location.hash);if(!L)return;
+(async()=>{if(EMBED)return;const L=caseLinkParse(location.hash);if(!L)return;
  try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
  document.documentElement.classList.add('caso');casoIntro();$('meta').textContent='Abrindo o caso…';
  let fr=null;
@@ -2648,8 +2612,8 @@ async function casoLoad(u8,o){
   await casoLoad(payload,{gz:!!meta.gz,fmt:meta.fmt==='dz1'?'dz1':'',name:meta.name,caso:true})}
  catch(e){if(fr)fr.close();$('meta').textContent='Nenhum exame aberto';casoFail(caseMsg(e),'Se o problema continuar, peça a quem enviou um link novo.')}})();
 })();
-(()=>{try{const d=document.getElementById('dlgAviso'),x=document.getElementById('eegx'),k='eegAvisoOk';
- if((x&&x.hasAttribute('data-caso'))||document.documentElement.classList.contains('caso'))return;let ok=null;try{ok=localStorage.getItem(k)}catch(e){}
+(()=>{try{const d=document.getElementById('dlgAviso'),k='eegAvisoOk';
+ if(document.documentElement.classList.contains('caso'))return;let ok=null;try{ok=localStorage.getItem(k)}catch(e){}
  if(!ok&&d&&d.showModal){d.addEventListener('cancel',e=>e.preventDefault());document.getElementById('avisoOk').onclick=()=>{try{localStorage.setItem(k,'1')}catch(e){}d.close()};d.showModal()}}catch(e){}})();
 </script>
 </body>

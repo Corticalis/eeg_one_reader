@@ -19,7 +19,7 @@ These rules come from the project owner and apply to every change.
   In embed mode the supporter screen and the **Limpar dados** button are not
   shown; the first-run notice and the "não é laudo" footer stay.
 - **Case links** ([SHARING.md](SHARING.md)) are the one exception to "nothing
-  leaves the device", and only when the user clicks **Gerar link para celular**:
+  leaves the device", and only when the user clicks **Gerar link para visualização**:
   an anonymized case is encrypted on the device (AES-256-GCM, fresh key) and
   only the encrypted bytes are stored, for 7 days, at
   `https://casos.leitoreeg.app`. The key stays in the link after the `#` and
