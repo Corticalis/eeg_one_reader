@@ -20,6 +20,11 @@ fi
 if [ -n "${HOSTED_ZONE_ID:-}" ] && ! printf '%s' "$HOSTED_ZONE_ID" | grep -Eq '^Z[A-Z0-9]{8,32}$'; then
   echo "HOSTED_ZONE_ID must be a Route 53 hosted zone id (Z followed by letters and digits)." >&2; exit 1
 fi
+if [ -n "${HOSTED_ZONE_ID:-}" ]; then
+  zn=$(aws route53 get-hosted-zone --id "$HOSTED_ZONE_ID" --query HostedZone.Name --output text 2>/dev/null || echo MISSING)
+  [ "$zn" = "leitoreeg.app." ] || { echo "Hosted zone $HOSTED_ZONE_ID is not the leitoreeg.app zone ($zn). Find it with:" >&2
+    echo "  aws route53 list-hosted-zones-by-name --dns-name leitoreeg.app --query 'HostedZones[0].Id' --output text" >&2; exit 1; }
+fi
 if [ -n "${CERT_ARN:-}" ]; then
   st=$(aws acm describe-certificate --region us-east-1 --certificate-arn "$CERT_ARN" --query Certificate.Status --output text 2>/dev/null || echo MISSING)
   [ "$st" = ISSUED ] || { echo "The certificate is $st; wait until ACM shows it as Issued." >&2; exit 1; }
