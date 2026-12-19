@@ -26,14 +26,12 @@ first, and the key never reaches a server ([docs/SHARING.md](docs/SHARING.md)).
   to Corticalis to write their report.
 - An **Anonymize** switch (key `N`) hides patient name, file name, birth date
   and exam date on screen and in the PDF.
-- **Export anonymized** writes an EDF without patient data, or a single HTML
-  "case" file that opens the tracing directly (also on phones) in a
-  view-only mode, for teaching and case discussion. An optional excerpt
-  (from minute / to minute) keeps files small.
-- **Case links**: an anonymized case can also be shared as a link that opens
-  with one tap on any phone. It is encrypted on the device and only the
-  encrypted bytes are kept, for 7 days; the key stays in the link
-  ([docs/SHARING.md](docs/SHARING.md)).
+- **Export anonymized** has two outputs, both without patient data and with
+  an optional excerpt (from minute / to minute): an EDF file, or a **case
+  link** that opens the tracing with one tap on any phone or computer, in a
+  view-only mode for teaching and case discussion. The case is encrypted on
+  the device and only the encrypted bytes are kept, for 7 days; the key stays
+  in the link ([docs/SHARING.md](docs/SHARING.md)).
 - A first-run notice and a fixed footer state that this is a study tool that
   does not generate reports.
 - A **Clear data** button removes everything stored by the app.
