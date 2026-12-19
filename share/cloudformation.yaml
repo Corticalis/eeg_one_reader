@@ -1,0 +1,362 @@
+# Case links for Leitor EEG (docs/SHARING.md): sealed-case storage at https://casos.leitoreeg.app.
+# Deploy in sa-east-1 with share/deploy.sh. Everything here is new and named leitoreeg-casos-*;
+# the stack touches no existing resource, and deleting the stack removes it all (empty the bucket first).
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Leitor EEG case links (sealed cases, 7-day expiry)
+
+Parameters:
+  DomainName:
+    Type: String
+    Default: casos.leitoreeg.app
+  CertificateArn:
+    Type: String
+    Description: ACM certificate for DomainName, created in us-east-1 (CloudFront requires it there).
+  HostedZoneId:
+    Type: String
+    Default: ''
+    Description: Route 53 hosted zone of leitoreeg.app. Empty = create the DNS record by hand.
+  Salt:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+    Description: Random secret used to hash IP addresses in the quota table (deploy.sh generates it).
+  ReservedConcurrency:
+    Type: Number
+    Default: 2
+    Description: Concurrent upload-function runs. 0 = no reservation (needed if the account limit is 10).
+  MaxBytes:
+    Type: Number
+    Default: 41943072
+    Description: Largest sealed case in bytes (40 MiB of data + 32 bytes of envelope).
+  RetentionDays:
+    Type: Number
+    Default: 7
+    Description: Days a case link stays valid.
+  RecordDays:
+    Type: Number
+    Default: 183
+    Description: Days to keep upload access records (Marco Civil da Internet, art. 15 requires 6 months).
+  DeleteAfterDays:
+    Type: Number
+    Default: 9
+    Description: Days until S3 deletes a sealed case. Keep it at RetentionDays + 2.
+
+Conditions:
+  HasZone: !Not [!Equals [!Ref HostedZoneId, '']]
+  HasReserved: !Not [!Equals [!Ref ReservedConcurrency, 0]]
+
+Resources:
+  CasesBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub leitoreeg-casos-${AWS::AccountId}
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-cases
+            Status: Enabled
+            Prefix: c/
+            # ids carry their last valid day; DeleteAfterDays = RetentionDays + 2 covers that day
+            # and the once-a-day lifecycle run. Links stop working on time anyway (410 at the edge).
+            ExpirationInDays: !Ref DeleteAfterDays
+          - Id: abort-uploads
+            Status: Enabled
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 }
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins: [!Sub 'https://${DomainName}']
+            AllowedMethods: [POST]
+            AllowedHeaders: ['*']
+            MaxAge: 3600
+
+  CasesBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref CasesBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: CloudFrontReadsCasesAndPages
+            Effect: Allow
+            Principal: { Service: cloudfront.amazonaws.com }
+            Action: s3:GetObject
+            Resource: [!Sub '${CasesBucket.Arn}/c/*', !Sub '${CasesBucket.Arn}/site/*']
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${Distribution}'
+          - Sid: TlsOnly
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource: [!GetAtt CasesBucket.Arn, !Sub '${CasesBucket.Arn}/*']
+            Condition: { Bool: { 'aws:SecureTransport': 'false' } }
+
+  QuotaTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: leitoreeg-casos-cotas
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{ AttributeName: pk, AttributeType: S }]
+      KeySchema: [{ AttributeName: pk, KeyType: HASH }]
+      TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
+
+  # Access records required by the Marco Civil da Internet (art. 15): one item per accepted upload
+  # (case id, IP address, time, size), deleted by TTL after RecordDays. No case content.
+  RecordsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: leitoreeg-casos-registros
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{ AttributeName: id, AttributeType: S }]
+      KeySchema: [{ AttributeName: id, KeyType: HASH }]
+      TimeToLiveSpecification: { AttributeName: ttl, Enabled: true }
+      SSESpecification: { SSEEnabled: true }
+      DeletionProtectionEnabled: true
+
+  UploadLogs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/leitoreeg-casos-upload
+      RetentionInDays: 7
+
+  UploadRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: leitoreeg-casos-upload
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub '${CasesBucket.Arn}/c/*'
+              - Effect: Allow
+                Action: dynamodb:UpdateItem
+                Resource: !GetAtt QuotaTable.Arn
+              - Effect: Allow
+                Action: dynamodb:PutItem
+                Resource: !GetAtt RecordsTable.Arn
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub '${UploadLogs.Arn}:*'
+
+  UploadFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: UploadLogs
+    Properties:
+      FunctionName: leitoreeg-casos-upload
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      Handler: index.handler
+      MemorySize: 128
+      Timeout: 10
+      Role: !GetAtt UploadRole.Arn
+      ReservedConcurrentExecutions: !If [HasReserved, !Ref ReservedConcurrency, !Ref AWS::NoValue]
+      Environment:
+        Variables:
+          BUCKET: !Ref CasesBucket
+          REGION: !Ref AWS::Region
+          TABLE: !Ref QuotaTable
+          RECORDS: !Ref RecordsTable
+          RECORD_DAYS: !Ref RecordDays
+          SALT: !Ref Salt
+          ORIGIN: !Sub 'https://${DomainName}'
+          MAX_BYTES: !Ref MaxBytes
+          DAYS: !Ref RetentionDays
+      # Placeholder; deploy.sh uploads share/lambda/index.mjs right after the stack.
+      Code:
+        ZipFile: |
+          exports.handler = async () => ({ statusCode: 503, body: '{"error":"busy"}' });
+
+  UploadUrl:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !GetAtt UploadFunction.Arn
+      AuthType: NONE
+      Cors:
+        AllowOrigins: [!Sub 'https://${DomainName}']
+        AllowMethods: [POST]
+        AllowHeaders: [content-type]
+        MaxAge: 3600
+
+  UploadUrlPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref UploadFunction
+      Action: lambda:InvokeFunctionUrl
+      Principal: '*'
+      FunctionUrlAuthType: NONE
+
+  UploadInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref UploadFunction
+      Action: lambda:InvokeFunction
+      Principal: '*'
+      InvokedViaFunctionUrl: true
+
+  OriginAccess:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: leitoreeg-casos
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  ViewerRequest:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: leitoreeg-casos-viewer-request
+      AutoPublish: true
+      FunctionConfig: { Comment: Only transport pages and case ids, Runtime: cloudfront-js-2.0 }
+      # Kept in sync with share/edge/viewer-request.js by scripts/update-csp-hashes.py
+      FunctionCode: |
+        // CloudFront Function (cloudfront-js-2.0), viewer request, for https://casos.leitoreeg.app.
+        // Serves only the two transport pages and sealed cases; everything else is 404.
+        // A case id starts with its last valid day (UTC, YYYYMMDD): after that day the answer is 410,
+        // even before the S3 lifecycle rule deletes the object.
+        var ID = /^\/c\/(\d{8})-[A-Za-z0-9_-]{22}$/;
+
+        function reply(code, text) {
+          return { statusCode: code, statusDescription: text, headers: { 'cache-control': { value: 'no-store' } } };
+        }
+
+        function today() {
+          var d = new Date();
+          var m = d.getUTCMonth() + 1, day = d.getUTCDate();
+          return '' + d.getUTCFullYear() + (m < 10 ? '0' : '') + m + (day < 10 ? '0' : '') + day;
+        }
+
+        function handler(event) {
+          var req = event.request;
+          var uri = req.uri;
+          if (req.method !== 'GET' && req.method !== 'HEAD') return reply(405, 'Method Not Allowed');
+          if (uri === '/enviar') { req.uri = '/site/enviar.html'; req.querystring = {}; return req; }
+          if (uri === '/baixar') { req.uri = '/site/baixar.html'; req.querystring = {}; return req; }
+          var m = ID.exec(uri);
+          if (m) {
+            if (today() > m[1]) return reply(410, 'Gone');
+            req.querystring = {};
+            return req;
+          }
+          return reply(404, 'Not Found');
+        }
+
+  PagesHeaders:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: leitoreeg-casos-pages
+        SecurityHeadersConfig:
+          ContentSecurityPolicy:
+            Override: true
+            # script-src hashes are written by scripts/update-csp-hashes.py from share/site/*.html
+            ContentSecurityPolicy: !Sub "default-src 'none'; script-src 'sha256-R7L/08CWmRg4OnddlC5D3P8sQWjyKVcl/3PNV9uFxII=' 'sha256-U16laKbfFvvklIKJALbm+v939KBVyMoRWOcqpgWBKHM='; style-src 'none'; connect-src 'self' ${UploadUrl.FunctionUrl} https://${CasesBucket.RegionalDomainName}; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors https://leitoreeg.app https://corticalis.com.br"
+          ContentTypeOptions: { Override: true }
+          ReferrerPolicy: { ReferrerPolicy: no-referrer, Override: true }
+          StrictTransportSecurity: { AccessControlMaxAgeSec: 31536000, IncludeSubdomains: false, Override: true }
+        CustomHeadersConfig:
+          Items:
+            - { Header: Cache-Control, Value: no-cache, Override: true }
+            - { Header: Permissions-Policy, Value: 'camera=(), microphone=(), geolocation=()', Override: true }
+
+  CaseHeaders:
+    Type: AWS::CloudFront::ResponseHeadersPolicy
+    Properties:
+      ResponseHeadersPolicyConfig:
+        Name: leitoreeg-casos-data
+        SecurityHeadersConfig:
+          ContentSecurityPolicy: { ContentSecurityPolicy: "default-src 'none'; sandbox", Override: true }
+          ContentTypeOptions: { Override: true }
+          ReferrerPolicy: { ReferrerPolicy: no-referrer, Override: true }
+          StrictTransportSecurity: { AccessControlMaxAgeSec: 31536000, IncludeSubdomains: false, Override: true }
+        CustomHeadersConfig:
+          Items:
+            - { Header: Content-Disposition, Value: attachment, Override: true }
+            - { Header: Cross-Origin-Resource-Policy, Value: same-origin, Override: true }
+
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Comment: Leitor EEG case links
+        Enabled: true
+        Aliases: [!Ref DomainName]
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: PriceClass_All
+        ViewerCertificate:
+          AcmCertificateArn: !Ref CertificateArn
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+        Origins:
+          - Id: cases
+            DomainName: !GetAtt CasesBucket.RegionalDomainName
+            OriginAccessControlId: !Ref OriginAccess
+            S3OriginConfig: { OriginAccessIdentity: '' }
+        DefaultCacheBehavior:
+          TargetOriginId: cases
+          ViewerProtocolPolicy: https-only
+          AllowedMethods: [GET, HEAD]
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad   # Managed-CachingDisabled
+          ResponseHeadersPolicyId: !Ref PagesHeaders
+          FunctionAssociations:
+            - { EventType: viewer-request, FunctionARN: !GetAtt ViewerRequest.FunctionMetadata.FunctionARN }
+        CacheBehaviors:
+          - PathPattern: c/*
+            TargetOriginId: cases
+            ViewerProtocolPolicy: https-only
+            AllowedMethods: [GET, HEAD]
+            Compress: false
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6   # Managed-CachingOptimized
+            ResponseHeadersPolicyId: !Ref CaseHeaders
+            FunctionAssociations:
+              - { EventType: viewer-request, FunctionARN: !GetAtt ViewerRequest.FunctionMetadata.FunctionARN }
+
+  DnsRecord:
+    Type: AWS::Route53::RecordSet
+    Condition: HasZone
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref DomainName
+      Type: A
+      AliasTarget: { DNSName: !GetAtt Distribution.DomainName, HostedZoneId: Z2FDTNDATAQYW2 }
+
+  DnsRecordV6:
+    Type: AWS::Route53::RecordSet
+    Condition: HasZone
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref DomainName
+      Type: AAAA
+      AliasTarget: { DNSName: !GetAtt Distribution.DomainName, HostedZoneId: Z2FDTNDATAQYW2 }
+
+Outputs:
+  Bucket:
+    Value: !Ref CasesBucket
+  UploadFunction:
+    Value: !Ref UploadFunction
+  UploadUrl:
+    Value: !GetAtt UploadUrl.FunctionUrl
+  DistributionId:
+    Value: !Ref Distribution
+  DistributionDomain:
+    Value: !GetAtt Distribution.DomainName

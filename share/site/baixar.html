@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<title>Leitor EEG · abertura de caso</title>
+</head>
+<body>
+<p>Esta página é usada pelo Leitor EEG para abrir casos cifrados. <a href="https://leitoreeg.app/">Abrir o Leitor EEG</a></p>
+<script>
+/* Transport page for case links (docs/SHARING.md), framed by https://leitoreeg.app.
+ It fetches one sealed case from this origin and hands the bytes to the reader, which holds the key. */
+(() => {
+  'use strict';
+  const PARENT = 'https://leitoreeg.app';
+  const MAX = 40 * 1024 * 1024 + 32;
+  const ID = /^\d{8}-[A-Za-z0-9_-]{22}$/;
+  if (window.parent === window) return;
+  let port = null, asked = false;
+  const send = (m, t) => { try { port.postMessage(m, t || []); } catch (e) { /* closed */ } };
+  const fail = (code) => send({ type: 'error', v: 1, code });
+
+  async function get(id) {
+    if (typeof id !== 'string' || !ID.test(id)) return fail('bad_request');
+    let r;
+    try { r = await fetch('/c/' + id, { credentials: 'omit', referrerPolicy: 'no-referrer' }); } catch (e) { return fail('network'); }
+    if (r.status === 410) return fail('expired');
+    if (r.status === 403 || r.status === 404) return fail('not_found');
+    if (!r.ok || !r.body) return fail('server');
+    const total = +r.headers.get('content-length') || 0;
+    if (total > MAX) return fail('too_large');
+    const parts = []; let got = 0;
+    try {
+      const rd = r.body.getReader();
+      for (;;) {
+        const { done, value } = await rd.read();
+        if (done) break;
+        got += value.length;
+        if (got > MAX) { rd.cancel(); return fail('too_large'); }
+        parts.push(value);
+        if (total) send({ type: 'progress', v: 1, p: Math.min(1, got / total) });
+      }
+    } catch (e) { return fail('network'); }
+    if (!got) return fail('not_found');
+    const out = new Uint8Array(got); let o = 0;
+    for (const p of parts) { out.set(p, o); o += p.length; }
+    send({ type: 'data', v: 1, bytes: out.buffer }, [out.buffer]);
+  }
+
+  window.addEventListener('message', (e) => {
+    if (port || e.origin !== PARENT || e.source !== window.parent) return;
+    const d = e.data;
+    if (!d || d.type !== 'leitor:port' || d.v !== 1 || !e.ports || e.ports.length !== 1) return;
+    port = e.ports[0];
+    port.onmessage = (m) => { const q = m.data; if (q && q.v === 1 && q.type === 'get' && !asked) { asked = true; get(q.id); } };
+    port.start();
+  });
+  window.parent.postMessage({ type: 'casos:hello', v: 1, page: 'baixar' }, PARENT);
+})();
+</script>
+</body>
+</html>

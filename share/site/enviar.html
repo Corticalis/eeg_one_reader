@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="upload-url" content="">
+<meta name="referrer" content="no-referrer">
+<title>Leitor EEG · envio de caso</title>
+</head>
+<body>
+<p>Esta página é usada pelo Leitor EEG para enviar casos cifrados. <a href="https://leitoreeg.app/">Abrir o Leitor EEG</a></p>
+<script>
+/* Transport page for case links (docs/SHARING.md), framed by https://leitoreeg.app.
+ It receives only the size and the sealed bytes of a case, never its key. It asks the upload
+ function for a one-time pre-signed POST and sends the bytes straight to the S3 bucket. */
+(() => {
+  'use strict';
+  const PARENT = 'https://leitoreeg.app';
+  const API = (document.querySelector('meta[name="upload-url"]') || {}).content || '';
+  const MAX = 40 * 1024 * 1024 + 32;
+  const ID = /^\d{8}-[A-Za-z0-9_-]{22}$/;
+  if (window.parent === window || !API) return;
+  let port = null, asked = false, slot = null;
+  const send = (m, t) => { try { port.postMessage(m, t || []); } catch (e) { /* closed */ } };
+  const fail = (code) => send({ type: 'error', v: 1, code });
+
+  async function reserve(size) {
+    if (!Number.isInteger(size) || size < 33 || size > MAX) return fail('too_large');
+    let r;
+    try {
+      r = await fetch(API, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ size }),
+        credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer' });
+    } catch (e) { return fail('network'); }
+    if (r.status === 413) return fail('too_large');
+    if (r.status === 429) return fail('quota');
+    if (r.status === 503) return fail('busy');
+    if (!r.ok) return fail(r.status >= 500 ? 'server' : 'bad_request');
+    let j = null;
+    try { j = await r.json(); } catch (e) { /* below */ }
+    if (!j || !ID.test(j.id) || typeof j.url !== 'string' || !/^https:\/\//.test(j.url) || !j.fields || typeof j.fields !== 'object') return fail('server');
+    slot = { size, url: j.url, fields: j.fields };
+    send({ type: 'reserved', v: 1, id: j.id });
+  }
+
+  function upload(buf) {
+    const s = slot; slot = null;
+    if (!s || !(buf instanceof ArrayBuffer) || buf.byteLength !== s.size) return fail('bad_request');
+    const fd = new FormData();
+    for (const [k, v] of Object.entries(s.fields)) fd.append(k, String(v));
+    fd.append('file', new Blob([buf], { type: 'application/octet-stream' }));
+    const x = new XMLHttpRequest();
+    x.open('POST', s.url);
+    x.upload.onprogress = (e) => { if (e.lengthComputable && e.total) send({ type: 'progress', v: 1, p: Math.min(1, e.loaded / e.total) }); };
+    x.onload = () => { if (x.status >= 200 && x.status < 300) send({ type: 'done', v: 1 }); else fail(/EntityTooLarge|EntityTooSmall/.test(x.responseText || '') ? 'too_large' : 'server'); };
+    x.onerror = () => fail('network');
+    x.send(fd);
+  }
+
+  function onPort(e) {
+    const d = e.data;
+    if (!d || d.v !== 1) return;
+    if (d.type === 'reserve' && !asked) { asked = true; reserve(d.size); }
+    else if (d.type === 'upload' && slot) upload(d.bytes);
+  }
+
+  window.addEventListener('message', (e) => {
+    if (port || e.origin !== PARENT || e.source !== window.parent) return;
+    const d = e.data;
+    if (!d || d.type !== 'leitor:port' || d.v !== 1 || !e.ports || e.ports.length !== 1) return;
+    port = e.ports[0]; port.onmessage = onPort; port.start();
+  });
+  window.parent.postMessage({ type: 'casos:hello', v: 1, page: 'enviar' }, PARENT);
+})();
+</script>
+</body>
+</html>

@@ -5,8 +5,10 @@ A free EEG reader that runs entirely in the browser, published at
 [Corticalis](https://corticalis.com.br).
 
 The whole app is a single static HTML file. Exams are opened and processed
-locally: there is no backend, no sign-up and no network traffic, so no exam or
-patient data ever leaves the user's device.
+locally: there is no sign-up and the reader makes no network request, so no
+exam or patient data leaves the user's device. The only exception is a case the
+user chooses to share by link: it is anonymized and encrypted on the device
+first, and the key never reaches a server ([docs/SHARING.md](docs/SHARING.md)).
 
 ## What it does
 
@@ -26,7 +28,12 @@ patient data ever leaves the user's device.
   and exam date on screen and in the PDF.
 - **Export anonymized** writes an EDF without patient data, or a single HTML
   "case" file that opens the tracing directly (also on phones) in a
-  view-only mode, for teaching and case discussion.
+  view-only mode, for teaching and case discussion. An optional excerpt
+  (from minute / to minute) keeps files small.
+- **Case links**: an anonymized case can also be shared as a link that opens
+  with one tap on any phone. It is encrypted on the device and only the
+  encrypted bytes are kept, for 7 days; the key stays in the link
+  ([docs/SHARING.md](docs/SHARING.md)).
 - A first-run notice and a fixed footer state that this is a study tool that
   does not generate reports.
 - A **Clear data** button removes everything stored by the app.
@@ -38,7 +45,8 @@ patient data ever leaves the user's device.
 - It does **not** generate medical reports (laudos) or diagnostic conclusions.
   This keeps the app out of the medical-device (SaMD/ANVISA) scope; users who
   need reports are pointed to Corticalis.
-- It does not send, upload or store exams anywhere.
+- It does not send, upload or store exams anywhere, except an anonymized case
+  the user explicitly shares by link, and then only encrypted, for 7 days.
 
 See [docs/PRINCIPLES.md](docs/PRINCIPLES.md) for the full product and privacy
 rules every change must follow.
@@ -57,7 +65,9 @@ rules every change must follow.
 | `scripts/build-package.sh` | Builds the manual-deploy package in `dist/` |
 | `assets/marketing/` | Corticalis pieces embedded in the app (original files) |
 | `assets/brand/` | Corticalis logo, palette notes and embedded brand font |
-| `docs/` | Deployment guide, product principles, embed protocol |
+| `share/` | Case-link service: CloudFormation stack, upload function, CloudFront Function, transport pages, `deploy.sh` |
+| `tests/` | Parser and protocol tests (`node --test tests/`); `tests/e2e/` has the browser test for case links |
+| `docs/` | Deployment guide, product principles, embed protocol, case links |
 
 ## Running locally
 

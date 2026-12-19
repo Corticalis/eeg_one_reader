@@ -9,20 +9,23 @@
 # docs/EMBED.md); every other site is refused by frame-ancestors. There is no
 # X-Frame-Options header on purpose: it cannot name an allowed origin, and with
 # DENY next to the CSP, older browsers would refuse the embed.
+# Case links: the reader frames only https://casos.leitoreeg.app (frame-src), the
+# transport pages that store and fetch sealed cases (docs/SHARING.md). The reader
+# itself still makes no network request (connect-src 'none').
 customHeaders:
   - pattern: '**'
     headers:
       - key: Content-Security-Policy
         value: >-
           default-src 'none';
-          script-src 'wasm-unsafe-eval' 'sha256-rW9IjQjbKyq5ZcCpfgd2AlCeSBIdDNQi/n9oGtnPjwo=' 'sha256-Pl4L1Z3edQYdtRthcmV3fuI9/D77Ni63YXScpT0Ckyk=' 'sha256-40gIG0/sgfajt19Bmt1dYo+Fv9fbkjnZo0PlF6OJGw8=';
-          style-src 'sha256-jHZlK1h8csCtDzYmPhKad5Q8AG5CumpHTEmGbEtn3G4=';
+          script-src 'wasm-unsafe-eval' 'sha256-rW9IjQjbKyq5ZcCpfgd2AlCeSBIdDNQi/n9oGtnPjwo=' 'sha256-Pl4L1Z3edQYdtRthcmV3fuI9/D77Ni63YXScpT0Ckyk=' 'sha256-VDbseh1QLh1EkWr7tUWtCXSgUxBqJxtu6nP86ucS5M0=';
+          style-src 'sha256-QOCppHV1KUcWglZ0/WavOt0eO+UJD8jbSG+eX+UI59A=';
           style-src-attr 'unsafe-inline';
           img-src 'self' data: blob:;
           font-src 'self' data:;
           connect-src 'none';
           worker-src 'none';
-          frame-src 'none';
+          frame-src https://casos.leitoreeg.app;
           media-src 'none';
           manifest-src 'self';
           object-src 'none';
