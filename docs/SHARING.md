@@ -131,9 +131,11 @@ The account owner does this once (CloudShell is enough):
    salt, deploys the stack, uploads the function code and the pages and
    invalidates the CloudFront cache. Run it again after any change in
    `share/`.
-3. In **CloudFront > Pricing plans**, put the new distribution on the **Free**
-   flat-rate plan (no overage charges; includes WAF). Turn on IP-based rate
-   limiting there.
+3. Leave the distribution on **pay-as-you-go**. The flat-rate Free plan does
+   not accept the custom response headers policies this stack uses (CSP,
+   `Content-Disposition`), so it is not an option; pay-as-you-go includes 1 TB
+   of transfer and 10 million requests a month for free. AWS WAF is not used
+   (about US$ 6 a month); the project budget alert covers runaway downloads.
 4. Deploy the reader as usual (the new `customHttp.yml` adds
    `frame-src https://casos.leitoreeg.app`).
 
@@ -157,6 +159,11 @@ months); delete it by hand after that, turning off its deletion protection.
 
 ## Costs
 
-With the CloudFront Free plan, downloads have no charge and S3 storage is
-covered by its 5 GB credit in normal use; the worst case allowed by the quotas
-is about US$ 2 a month (S3 storage in São Paulo). Uploads into S3 are free.
+On CloudFront pay-as-you-go, the always-free tier (1 TB of transfer and 10
+million requests a month) covers downloads many times over: 300 cases of 12 MB
+opened 20 times each are about 72 GB. S3 storage in normal use is about 1 GB
+(US$ 0.04); the worst case allowed by the upload quotas is about US$ 2 a month.
+Uploads into S3 are free. Downloads have no per-IP limit; only someone
+downloading more than 1 TB in a month would be charged (US$ 0.11/GB in South
+America), which the US$ 5 budget alert on the `projeto=leitoreeg` tag would
+flag.
