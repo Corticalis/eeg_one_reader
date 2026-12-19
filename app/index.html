@@ -2544,11 +2544,18 @@ $('Alink').onclick=async()=>{if(!rec)return;let o;try{o=anonOpts()}catch(e){flas
   st.textContent=`Enviando ${(size/1e6).toFixed(1)} MB cifrados…`;fr.onp=p=>{bar.style.width=(p*100).toFixed(0)+'%'};
   await fr.ask({type:'upload',v:1,bytes:s.bytes.buffer},[s.bytes.buffer],600000);fr.close();fr=null;
   const link=caseLink(r.id,s.key);bar.style.width='100%';st.textContent='Pronto. Envie o link pelo WhatsApp ou e-mail.';
-  $('Slink').value=link;$('Sexp').textContent=caseDay(r.id);$('Sok').hidden=false;$('Sshare').hidden=!navigator.share}
+  $('Slink').value=link;$('Sexp').textContent=caseDay(r.id);$('Sok').hidden=false;$('Sshare').hidden=!canShareLink(link)}
  catch(e){if(fr)fr.close();st.textContent=caseMsg(e)}
  finally{b.disabled=false;b.textContent=lbl}};
-$('Scopy').onclick=async()=>{const i=$('Slink');try{await navigator.clipboard.writeText(i.value);flash('Link copiado')}catch(e){i.select();flash('Selecione e copie o link')}};
-$('Sshare').onclick=async()=>{try{await navigator.share({title:'Caso de EEG para estudo',text:'Caso de EEG anonimizado, abre no Leitor EEG:',url:$('Slink').value})}catch(e){}};
+/* Share sheet only on touch devices: desktop share sheets often do nothing useful. */
+function canShareLink(url){try{return !!(navigator.share&&matchMedia('(pointer:coarse)').matches&&(!navigator.canShare||navigator.canShare({url})))}catch(e){return false}}
+/* Copy: legacy execCommand first (synchronous, inside the click), then the async Clipboard API. */
+async function copyLink(){const i=$('Slink');i.focus();i.select();i.setSelectionRange(0,i.value.length);let ok=false;
+ try{ok=document.execCommand('copy')}catch(e){}
+ if(!ok)try{await navigator.clipboard.writeText(i.value);ok=true}catch(e){}
+ flash(ok?'Link copiado':'Não foi possível copiar. Use Ctrl+C (o link já está selecionado).',ok?1600:4000);return ok}
+$('Scopy').onclick=copyLink;
+$('Sshare').onclick=async()=>{try{await navigator.share({title:'Caso de EEG para estudo',text:'Caso de EEG anonimizado, abre no Leitor EEG:',url:$('Slink').value})}catch(e){if(e&&e.name!=='AbortError')copyLink()}};
 $('Sclose').onclick=()=>{$('dlgS').hidden=true;$('Slink').value=''};
 /* a saved copy of the reader (file://) cannot reach the transport pages */
 if(location.protocol!=='https:')$('Alink').hidden=true;
