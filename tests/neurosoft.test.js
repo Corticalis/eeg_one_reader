@@ -245,7 +245,7 @@ test('reads a Zip64 .nspack: channels, linked-ear reference, events, time and pa
     assert.ok(close(sig(r, 'FZ').data[i] - sig(r, 'CZ').data[i], raw(FZ, i) - raw(CZ, i) + raw(EAR, i)));
     assert.ok(close(sig(r, 'ECG').data[i], 500 * Math.sin(2 * Math.PI * i / FS)));
   }
-  const m = C.buildMontage(r, 'Auricular ipsilateral');
+  const m = C.buildMontage(r, 'Montagem 2A');
   const fp2 = m.find((c) => c.label === 'Fp2-A2');
   assert.ok(close(C.derive(r, fp2, 10, 11)[0], raw(RIGHT, 10)));
   assert.deepStrictEqual(r.ann.map((a) => [a.t, a.text]), [

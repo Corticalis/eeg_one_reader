@@ -35,3 +35,9 @@ test('Montagem ME follows the guide, ECG last', () => {
     'F7-Fz', 'Fz-F8', 'T3-Cz', 'Cz-T4', 'T5-Pz', 'Pz-T6', 'ECG',
   ]);
 });
+
+test('Removed montages are no longer offered', () => {
+  for (const name of ['Auricular ipsilateral', 'Média comum', 'Referencial (como gravado)']) {
+    assert.deepStrictEqual(C.buildMontage(rec, name).map((c) => c.label), ['ECG'], name);
+  }
+});
