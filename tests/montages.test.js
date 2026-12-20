@@ -37,7 +37,7 @@ test('Montagem ME follows the guide, ECG last', () => {
 });
 
 test('Removed montages are no longer offered', () => {
-  for (const name of ['Auricular ipsilateral', 'Média comum', 'Referencial (como gravado)']) {
+  for (const name of ['Bipolar longitudinal', 'Auricular ipsilateral', 'Média comum', 'Referencial (como gravado)']) {
     assert.deepStrictEqual(C.buildMontage(rec, name).map((c) => c.label), ['ECG'], name);
   }
 });
