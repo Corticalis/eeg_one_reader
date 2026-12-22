@@ -84,6 +84,8 @@ button.tog.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 button kbd.k{display:inline-block;min-width:20px;margin-left:7px;padding:0 5px;font:600 12px/18px "IBM Plex Mono",ui-monospace,monospace;text-align:center;color:var(--accent);background:var(--panel);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;vertical-align:1px}
 button.tog.on kbd.k,button.pri kbd.k{color:var(--accent);background:#fff;border-color:#fff}
 .bar .grp{display:flex;gap:6px;align-items:center}
+/* Counter badge: out of the flow, so a new count never widens the button and wraps the toolbar */
+.bar button[data-n]{position:relative}.bar button[data-n]::after{content:attr(data-n);position:absolute;top:-7px;right:-6px;min-width:18px;padding:0 4px;font:600 11px/18px var(--brand-font);text-align:center;color:#fff;background:var(--export);border-radius:9px;pointer-events:none}
 #promo{z-index:28;background:rgb(10 18 32/.6)}
 .box.promo{width:auto;max-width:min(420px,100%);padding:16px;background:var(--navy);color:#fff;text-align:center;border-radius:14px;border-top:4px solid var(--gold)}
 .promo .plogo{display:flex;align-items:center;justify-content:center;gap:10px;margin:2px 0 12px;font:13px var(--brand-font);color:rgb(239 232 220/.75)}.promo .plogo svg{height:44px;width:auto}
@@ -1789,8 +1791,9 @@ function load(r,fname){hid=new Set();
 }
 function remont(){if(!rec)return;hid=new Set();chans=buildMontage(rec,montDef($('mont').value)||MONT['Montagem 1A']);draw()}
 function events(){return rec?[...rec.ann.map(a=>({...a,u:0})),...user.map(a=>({...a,u:1,o:a}))].sort((a,b)=>a.t-b.t):[]}
+function setCount(id,n){if(n)$(id).dataset.n=n;else delete $(id).dataset.n}
 function listEvents(){const ev=events();$('evs').innerHTML=ev.map(e=>`<li class="${e.u?'u':''}" data-t="${e.t}"><time title="${fmtR(e.t)} do início">${fmtT(e.t)}</time><span></span>${e.u?`<button class="del" data-u="${user.indexOf(e.o)}" aria-label="Apagar">✕</button>`:''}</li>`).join('');
- [...$('evs').children].forEach((li,i)=>li.children[1].textContent=ev[i].text);$('pg').querySelector('.lb').textContent=pages.length?`Gravar página (${pages.length})`:'Gravar página'}
+ [...$('evs').children].forEach((li,i)=>li.children[1].textContent=ev[i].text);setCount('pg',pages.length)}
 const C=k=>{probe.style.color=`var(${k})`;return getComputedStyle(probe).color};
 /* draw a page on any canvas: st={t0,sec,chans,sens,lff,hff,notch,pxmm,font,meas,lw} */
 function render(c,W,H,st){
@@ -2012,7 +2015,7 @@ function mapNow(){if(!rec)return null;if(!Q){if(mapEp.length)Q=qeeg(rec,{epochs:
 function mapWhy(q){return !q?'o exame não tem os canais do mapa (10-20)':q.rej?`todos os ${q.rej} períodos foram rejeitados por artefato: marque épocas limpas com a tecla S`:'marque épocas com a tecla S'}
 function showMap(){const q=mapNow(),c=$('Lmap');c.width=1435;c.height=950;drawMaps(c.getContext('2d'),c.width,c.height,q,$('Lkind').value==='rel'?'rel':'abs');if(!q||!q.n){const x=c.getContext('2d'),f=c.height/38;x.fillStyle="#111";x.font=`${f}px sans-serif`;x.fillText(mapWhy(q).replace(/^./,m=>m.toUpperCase())+'.',f,3.5*f)}}
 let mode=null;function setMode(m){mode=mode===m?null:m;document.body.classList.toggle('m-ann',mode==='ann');$('ann').classList.toggle('on',mode==='ann');if(mode==='ann')flash('Clique no ponto do traçado e digite a anotação (Esc sai)');document.body.classList.toggle('m-ep',mode==='ep');document.body.classList.toggle('m-meas',mode==='meas');$('mp').classList.toggle('on',mode==='ep');$('msr').classList.toggle('on',mode==='meas');if(mode==='ep')flash('Clique no traçado para marcar épocas de 2 s (Esc sai)');if(mode==='meas')flash('Clique e arraste sobre a onda para medir (Esc sai)');meas=[];draw()}
-function epLabel(){$('mp').querySelector('.lb').textContent=mapEp.length?`Épocas do mapa (${mapEp.length})`:'Épocas do mapa'}
+function epLabel(){setCount('mp',mapEp.length)}
 function toggleEpoch(t){if(!rec)return;const i=mapEp.findIndex(s=>t>=s&&t<s+2);if(i>=0)mapEp.splice(i,1);else{let s0=Math.max(0,Math.min(rec.dur-2,t-1));mapEp.push(+s0.toFixed(3));mapEp.sort((a,b)=>a-b)}Q=null;epLabel();draw()}
 $('laudo').onclick=()=>{if(!rec){flash('Abra um exame primeiro');return}listPages();$('dlgL').hidden=false;setTimeout(showMap,30)};$('Lclose').onclick=()=>$('dlgL').hidden=true;
 $('mapbtn').onclick=()=>$('laudo').click();$('mp').onclick=()=>setMode('ep');$('ann').onclick=()=>setMode('ann');$('Lkind').value=store.get('Lkind','abs');$('Lkind').onchange=()=>{store.set('Lkind',$('Lkind').value);showMap()};$('msr').onclick=()=>setMode('meas');$('mclr').onclick=()=>{mapEp=[];Q=null;epLabel();showMap();draw()};
