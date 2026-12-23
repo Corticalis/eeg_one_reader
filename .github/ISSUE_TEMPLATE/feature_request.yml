@@ -16,5 +16,4 @@ body:
   - type: markdown
     attributes:
       value: |
-        Note: the reader will not generate medical reports (laudos) or diagnostic conclusions,
-        and it will not send exam data anywhere. See docs/PRINCIPLES.md.
+        Note: the reader will not generate medical reports (laudos) or diagnostic conclusions. See docs/PRINCIPLES.md.
