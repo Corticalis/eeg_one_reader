@@ -24,7 +24,8 @@ Key protections:
   pinned by version and sha256 (`scripts/vendor-libarchive.py`). The CSP adds
   `'wasm-unsafe-eval'` for it, which allows compiling WebAssembly but not
   JavaScript `eval`. Extraction has limits on entry count, unpacked size and
-  compression ratio, and keeps only base names.
+  compression ratio, and keeps only base names. The same limits apply to the
+  `.exp` and `.nspack` exam formats, which are zips read by the app's own code.
 - No exam data is persisted. Annotations live in memory only, and the
   **Clear data** button removes the app's stored preferences.
 - The AWS Amplify app has no IAM service role, so the build cannot reach other
