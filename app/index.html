@@ -1793,15 +1793,29 @@ const caseReply=d=>{if(!d||d.v!==1||typeof d.type!=='string')return null;
   case 'done':return d;
   case 'data':return d.bytes instanceof ArrayBuffer&&d.bytes.byteLength>0&&d.bytes.byteLength<=caseSealedSize(CASE_MAX)?d:null;
   case 'error':return CASE_ERR.has(d.code)?d:null}return null};
-/* rows for event labels sharing a page, so they never cover each other. boxes=[{x,w}] in time order; returns the row of each (0 = top).
- A label goes below every earlier label it would touch, so older ones stay on top. Past maxRows it takes the first free row,
- or, with none free, the row that ends first. */
+/* event label placement: right of its line; if it would be cut at the page edge, left of the line; if it fits on neither side,
+ wrapped on the wider one. px = line, x0..x1 = trace area, tw(text) = text width. Returns {x,w,lines}. */
+function labelBox(text,px,x0,x1,tw){const pad=8,R=x1-px-2,L=px-2-x0,w=tw(text)+pad;
+ if(w<=R)return {x:px+2,w,lines:[text]};
+ if(w<=L)return {x:px-2-w,w,lines:[text]};
+ const max=Math.max(R,L)-pad,lines=[];let cur='';
+ for(let word of text.split(/\s+/).filter(Boolean)){
+  if(cur&&tw(cur+' '+word)<=max){cur+=' '+word;continue}
+  if(cur)lines.push(cur);
+  while(tw(word)>max&&word.length>1){let n=word.length-1;while(n>1&&tw(word.slice(0,n))>max)n--;lines.push(word.slice(0,n));word=word.slice(n)}
+  cur=word}
+ if(cur)lines.push(cur);
+ const bw=Math.max(...lines.map(tw))+pad;return {x:R>=L?px+2:px-2-bw,w:bw,lines}}
+/* rows for event labels sharing a page, so they never cover each other. boxes=[{x,w,n}] in time order (n = text lines, default 1);
+ returns the first row of each (0 = top). A label goes below every earlier label it would touch, so older ones stay on top.
+ Past maxRows it takes the first free rows, or, with none free, the ones that end first. */
 function labelRows(boxes,maxRows){const end=[],out=[];
- for(const b of boxes){let k=end.length;while(k>0&&end[k-1]<=b.x)k--;
-  if(k>=maxRows){k=end.findIndex(e=>e<=b.x);if(k<0)k=end.indexOf(Math.min(...end))}
-  end[k]=Math.max(end[k]??-Infinity,b.x+b.w);out.push(k)}
+ for(const b of boxes){const n=b.n||1,busy=k=>Math.max(...Array.from({length:n},(_,i)=>end[k+i]??-Infinity));
+  let k=end.length;while(k>0&&end[k-1]<=b.x)k--;
+  if(k+n>maxRows){k=0;for(let j=0;j+n<=maxRows;j++){if(busy(j)<=b.x){k=j;break}if(busy(j)<busy(k))k=j}}
+  for(let i=k;i<k+n;i++)end[i]=Math.max(end[i]??-Infinity,b.x+b.w);out.push(k)}
  return out}
-if(typeof window==='undefined'){module.exports={labelRows,qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,zipFiles,readEXP,expWant,parseICelera,isICelera,readMDB,parseNatus,isNatus,parseEMSA,isEMSA,emHOR,emLBK,parseMeditron,isMeditron,mdLines,mdClean,mdFill,fftMag,parseNK,isNK,nkLOG,nkPNT,nk21E,nsUnzip,nrbfAll,sqlRows,nsWall,nsEvents,parseNeurosoft,readNSPack,nsWant,nxERD,nxENT,nxSTC,nxSNC,nxETC,isBW,parseBW,fotoTrains,fotoHz,xmlText,readEvt,readFas,buildMontage,derive,applyFilters,canon,ARC_LIM,isArchive,isExamFile,ARC_DEPTH,arcPick,arcName,arcMsg,zipGuard,inflateMax,unpackArchive,EMBED_PARENT,embedPortOk,embedOpenMsg,CASE_ORIGIN,CASE_MAX,b64uEnc,b64uDec,caseLinkParse,caseLink,caseExpired,caseDay,caseSealedSize,casePlain,caseSeal,caseOpen,caseHelloOk,caseReply};return}
+if(typeof window==='undefined'){module.exports={labelBox,labelRows,qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,zipFiles,readEXP,expWant,parseICelera,isICelera,readMDB,parseNatus,isNatus,parseEMSA,isEMSA,emHOR,emLBK,parseMeditron,isMeditron,mdLines,mdClean,mdFill,fftMag,parseNK,isNK,nkLOG,nkPNT,nk21E,nsUnzip,nrbfAll,sqlRows,nsWall,nsEvents,parseNeurosoft,readNSPack,nsWant,nxERD,nxENT,nxSTC,nxSNC,nxETC,isBW,parseBW,fotoTrains,fotoHz,xmlText,readEvt,readFas,buildMontage,derive,applyFilters,canon,ARC_LIM,isArchive,isExamFile,ARC_DEPTH,arcPick,arcName,arcMsg,zipGuard,inflateMax,unpackArchive,EMBED_PARENT,embedPortOk,embedOpenMsg,CASE_ORIGIN,CASE_MAX,b64uEnc,b64uDec,caseLinkParse,caseLink,caseExpired,caseDay,caseSealedSize,casePlain,caseSeal,caseOpen,caseHelloOk,caseReply};return}
 /* ===== Synthetic DEMO ===== */
 function demo(){
  const fs=256,T=120,N=fs*T,names='FP1 FP2 F7 F3 FZ F4 F8 T3 C3 CZ C4 T4 T5 P3 PZ P4 T6 O1 O2 A1 A2'.split(' ');
@@ -1890,8 +1904,8 @@ function render(c,W,H,st){
  /* event lines first, then the labels on top of them, stacked when they would overlap */
  const evs=events().filter(e=>e.t>=t0&&e.t<=t0+sec).map(e=>({text:e.text,px:Math.round(x(e.t))+.5}));
  c.globalAlpha=.6;for(const e of evs){c.beginPath();c.moveTo(e.px,0);c.lineTo(e.px,H);c.stroke()}c.globalAlpha=1;
- c.font=`600 ${f}px "IBM Plex Sans",sans-serif`;c.textBaseline='middle';const lh=f*1.5,boxes=evs.map(e=>({x:e.px+2,w:c.measureText(e.text).width+8}));
- labelRows(boxes,Math.max(1,Math.floor(H/3/lh))).forEach((k,i)=>{const b=boxes[i],y=f*1.6+k*lh;c.fillStyle='rgba(255,255,255,.9)';c.fillRect(b.x,y,b.w,f*1.4);c.fillStyle=C('--mark');c.fillText(evs[i].text,b.x+4,y+f*.7)});
+ c.font=`600 ${f}px "IBM Plex Sans",sans-serif`;c.textBaseline='middle';const lh=f*1.5,boxes=evs.map(e=>{const b=labelBox(e.text,e.px,gut,W,t=>c.measureText(t).width);return {...b,n:b.lines.length}});
+ labelRows(boxes,Math.max(1,Math.floor(H/3/lh))).forEach((k,i)=>{const b=boxes[i],y=f*1.6+k*lh;b.lines.forEach((t,l)=>{c.fillStyle='rgba(255,255,255,.9)';c.fillRect(b.x,y+l*lh,c.measureText(t).width+8,f*1.4);c.fillStyle=C('--mark');c.fillText(t,b.x+4,y+l*lh+f*.7)})});
  const bar=50*scale;c.fillStyle=C('--ink');c.fillRect(W-2*f,H-f-bar,Math.max(2,f/6),bar);c.fillRect(W-2*f,H-f,-(pw/sec),Math.max(2,f/6));c.textAlign='right';c.fillText('50 µV · 1 s',W-2.5*f,H-2*f-bar/2);c.textAlign='left';
  if(st.eps){c.fillStyle='rgba(0,150,90,.13)';c.strokeStyle='rgba(0,130,80,.7)';c.lineWidth=1;for(const e of st.eps){if(e+2<t0||e>t0+sec)continue;const a=Math.max(gut,x(e)),b=Math.min(W,x(e+2));c.fillRect(a,0,b-a,H);c.strokeRect(a+.5,.5,b-a-1,H-1)}}
  if(mres){const m=mres,x1=x(m.ta),x2=x(m.tb),yt=m.y0+m.vmn*m.k,yb=m.y0+m.vmx*m.k;c.fillStyle='rgba(0,87,184,.10)';c.fillRect(x1,yt-4,x2-x1,yb-yt+8);
