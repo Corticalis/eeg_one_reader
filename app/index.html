@@ -735,6 +735,8 @@ return{version:VERSION,open};
 (()=>{
 /* ===== CORE (no DOM) ===== */
 const td=new TextDecoder('latin1');
+/* EDF+ texts are UTF-8, but some programs write them in Latin-1: UTF-8 when the bytes are valid UTF-8, otherwise Latin-1 */
+const tdStrict=new TextDecoder('utf-8',{fatal:true}),utf8or1=u8=>{try{return tdStrict.decode(u8)}catch(e){return td.decode(u8)}};
 function parseEDF(buf){
  const u8=new Uint8Array(buf),s=(o,n)=>td.decode(u8.subarray(o,o+n)).trim();
  const hb=+s(184,8),res=s(192,44),nr=+s(236,8),rd=+s(244,8),ns=+s(252,4);
@@ -756,14 +758,14 @@ function parseEDF(buf){
    for(let i=0;i<n;i++,p+=bps){let v;if(bdf){v=u8[p]|u8[p+1]<<8|u8[p+2]<<16;if(v&0x800000)v-=0x1000000}else v=dv.getInt16(p,true);d[r*n+i]=(m*v+b)*u}}
   if(u!==1)g.unit='µV'}
  let t0=0;
- for(let k=0;k<ns;k++)if(isA[k])for(let r=0;r<recs;r++){const p=hb+r*rl+off[k];const txt=td.decode(u8.subarray(p,p+nsm[k]*bps));
-  for(const tal of txt.split('\x00')){if(!tal)continue;const parts=tal.split('\x14');const hd=parts[0].split('\x15');const on=parseFloat(hd[0]);if(isNaN(on))continue;
+ for(let k=0;k<ns;k++)if(isA[k])for(let r=0;r<recs;r++){const p=hb+r*rl+off[k];const end=p+nsm[k]*bps;
+  for(let a=p,z;a<end;a=z+1){z=u8.indexOf(0,a);if(z<0||z>end)z=end;if(z===a)continue;const tal=utf8or1(u8.subarray(a,z)),parts=tal.split('\x14');const hd=parts[0].split('\x15');const on=parseFloat(hd[0]);if(isNaN(on))continue;
    const tx=parts.slice(1).filter(Boolean);if(!tx.length){if(r===0&&!ann.length&&!t0)t0=on;continue}
    for(const x of tx)ann.push({t:on-t0,dur:+hd[1]||0,text:x})}}
  const d=s(168,8).split('.'),h=s(176,8).split('.');
  let yy=+d[2];yy+=yy<85?2000:1900;
  const start=new Date(yy,(+d[1]||1)-1,+d[0]||1,+h[0]||0,+h[1]||0,+h[2]||0);
- const pat=s(8,80),plus=/^EDF\+/.test(res);
+ const pat=utf8or1(u8.subarray(8,88)).trim(),plus=/^EDF\+/.test(res);
  let name=pat;if(plus){const p=pat.split(' ');name=(p[3]||'').replace(/_/g,' ')||p[0]}
  const noDate=plus&&/^Startdate X\b/.test(s(88,80));
  return {name,start,noDate,dur:recs*rd,signals:sig,ann:ann.sort((a,b)=>a.t-b.t),plus}
@@ -968,7 +970,8 @@ function readFas(buf,seg){const u8=new Uint8Array(buf),dv=new DataView(buf),out=
  The .exp is a plain zip (stored entries, UTF-8 names) holding Neuromap's EXAMES folder: .EX0…EXn, .evt, .fas, .xml, .TXT and Readme.log.
  The central directory offsets can be off by a constant (1024 bytes in the sample); it is corrected from the position of the end of the directory.
  Reads only the parts of the file it needs (Blob.slice), without loading everything into memory, and returns the entries as File objects. */
-async function zipFiles(file,label='zip'){
+async function zipFiles(file,label='zip',want=()=>true,lim=ARC_LIM){
+ const guard=zipGuard(file.size,lim),todo=[];
  const L=file.size,rd=async(a,b)=>new DataView(await file.slice(a,b).arrayBuffer()),u64=(v,o)=>v.getUint32(o,true)+v.getUint32(o+4,true)*2**32;
  const t0=Math.max(0,L-65557),tv=await rd(t0,L);let e=-1;for(let i=tv.byteLength-22;i>=0;i--)if(tv.getUint32(i,true)===0x06054b50){e=i;break}
  if(e<0)throw new Error(`o ${label} não é um zip válido`);
@@ -979,19 +982,21 @@ async function zipFiles(file,label='zip'){
   const fl=cv.getUint16(p+8,true),meth=cv.getUint16(p+10,true),nl=cv.getUint16(p+28,true),xl=cv.getUint16(p+30,true),cl=cv.getUint16(p+32,true);
   let csz=cv.getUint32(p+20,true),usz=cv.getUint32(p+24,true),lo=cv.getUint32(p+42,true);const full=(fl&0x800?new TextDecoder():td).decode(u8.subarray(p+46,p+46+nl));
   for(let q=p+46+nl;q+4<=p+46+nl+xl;){const id=cv.getUint16(q,true),sz=cv.getUint16(q+2,true);if(id===1){let r=q+4;if(usz===0xffffffff){usz=u64(cv,r);r+=8}if(csz===0xffffffff){csz=u64(cv,r);r+=8}if(lo===0xffffffff)lo=u64(cv,r)}q+=4+sz}
-  p+=46+nl+xl+cl;const name=full.replace(/^.*[\\/]/,'');if(!name||/[\\/]$/.test(full))continue;
+  p+=46+nl+xl+cl;guard.entry();const name=full.replace(/^.*[\\/]/,'');if(!name||/[\\/]$/.test(full)||!want(name))continue;
   if(fl&1)throw new Error(`o ${label} está protegido por senha: exporte de novo sem senha`);
+  guard.size(Math.max(csz,usz));todo.push({name,meth,csz,usz,lo})}
+ for(const {name,meth,csz,usz,lo} of todo){
   let h=lo+delta,hv=await rd(h,h+30);if(hv.byteLength<30||hv.getUint32(0,true)!==0x04034b50){h=lo;hv=await rd(h,h+30)}
   if(hv.byteLength<30||hv.getUint32(0,true)!==0x04034b50)throw new Error(`entrada ${name} do ${label} danificada`);
   const d0=h+30+hv.getUint16(26,true)+hv.getUint16(28,true),raw=file.slice(d0,d0+csz);
   if(meth===0)out.push(new File([raw],name));
   else if(meth===8){if(typeof DecompressionStream==='undefined')throw new Error(`este navegador não descompacta zip: atualize-o para abrir o ${label}`);
-   out.push(new File([await new Response(raw.stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()],name))}
+   out.push(new File([await inflateMax(raw,usz)],name))}
   else throw new Error(`compressão ${meth} do ${label} não suportada`)}
  return out}
 /* .exp entries the reader uses (a video, if the export has one, is left out) */
 const expWant=n=>/\.(ex\d+|evt|fas|xml|fft)$/i.test(n);
-async function readEXP(file){const all=await zipFiles(file,'.exp'),fs=all.filter(f=>expWant(f.name));
+async function readEXP(file){const fs=await zipFiles(file,'.exp',expWant);
  if(!fs.some(f=>/\.ex\d+$/i.test(f.name)))throw new Error('o .exp não tem arquivos de exame do Neuromap (.EX0…)');return fs}
 
 /* ===== Minimal Access .mdb (Jet 4) reader =====
@@ -1460,7 +1465,7 @@ const NS_TICK0=621355968000000000n,tu=new TextDecoder();
 function nsWall(v){if(v==null)return null;const t=BigInt.asUintN(64,BigInt(v))&0x3fffffffffffffffn;if(t<NS_TICK0)return null;const u=new Date(Number((t-NS_TICK0)/10000n));
  return new Date(u.getUTCFullYear(),u.getUTCMonth(),u.getUTCDate(),u.getUTCHours(),u.getUTCMinutes(),u.getUTCSeconds(),u.getUTCMilliseconds()).getTime()}
 /* zip with Zip64; inflates only the requested entries, with the browser's own DecompressionStream */
-async function nsUnzip(buf,want){const u8=new Uint8Array(buf),dv=new DataView(buf),out={},u64=o=>dv.getUint32(o,true)+dv.getUint32(o+4,true)*2**32;
+async function nsUnzip(buf,want,lim=ARC_LIM){const guard=zipGuard(buf.byteLength,lim),todo=[];const u8=new Uint8Array(buf),dv=new DataView(buf),out={},u64=o=>dv.getUint32(o,true)+dv.getUint32(o+4,true)*2**32;
  let e=-1;for(let i=u8.length-22;i>=Math.max(0,u8.length-65557);i--)if(dv.getUint32(i,true)===0x06054b50){e=i;break}
  if(e<0)throw new Error('o .nspack não é um zip válido');
  let n=dv.getUint16(e+10,true),cd=dv.getUint32(e+16,true);
@@ -1469,12 +1474,14 @@ async function nsUnzip(buf,want){const u8=new Uint8Array(buf),dv=new DataView(bu
   const fl=dv.getUint16(p+8,true),meth=dv.getUint16(p+10,true),nl=dv.getUint16(p+28,true),xl=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true);
   let cs=dv.getUint32(p+20,true),us=dv.getUint32(p+24,true),lo=dv.getUint32(p+42,true);const name=(fl&0x800?tu:td).decode(u8.subarray(p+46,p+46+nl));
   for(let x=p+46+nl;x+4<=p+46+nl+xl;){const id=dv.getUint16(x,true),sz=dv.getUint16(x+2,true);if(id===1){let q=x+4;if(us===0xffffffff){us=u64(q);q+=8}if(cs===0xffffffff){cs=u64(q);q+=8}if(lo===0xffffffff){lo=u64(q)}}x+=4+sz}
-  p+=46+nl+xl+cl;if(!want(name))continue;
+  p+=46+nl+xl+cl;guard.entry();if(!want(name))continue;
+  guard.size(Math.max(cs,us));todo.push({name,meth,cs,us,lo})}
+ for(const {name,meth,cs,us,lo} of todo){
   if(dv.getUint32(lo,true)!==0x04034b50)throw new Error(`entrada ${name} do .nspack danificada`);
   const d0=lo+30+dv.getUint16(lo+26,true)+dv.getUint16(lo+28,true),raw=u8.subarray(d0,d0+cs);
   if(meth===0)out[name]=raw;
   else if(meth===8){if(typeof DecompressionStream==='undefined')throw new Error('este navegador não descompacta zip: atualize-o para abrir o .nspack');
-   out[name]=new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer())}
+   out[name]=await inflateMax(new Blob([raw]),us)}
   else throw new Error(`compressão ${meth} do .nspack não suportada`)}
  return out}
 /* MS-NRBF (.NET BinaryFormatter): reads all streams in a row and returns the root of each, with references resolved */
@@ -1714,6 +1721,15 @@ const arcMsg=e=>({unsupported_format:'este arquivo compactado não é ZIP, RAR o
  archive_corrupt:'o arquivo compactado está danificado, incompleto ou protegido por senha',
  limit_exceeded:'o arquivo compactado passa dos limites de segurança do leitor (arquivos demais ou grande demais depois de descompactado)',
  out_of_memory:'faltou memória no navegador para descompactar este exame; feche outras abas e tente de novo'})[e&&e.code]||(e&&e.message)||String(e);
+/* The same limits for the exam formats that are zips inside (.exp, .nspack), read by zipFiles and nsUnzip.
+ The declared sizes are checked for all wanted entries before anything is extracted, and each entry is
+ inflated to at most its declared size, so a false declaration does not get past the limits. */
+const limErr=()=>arcErr('limit_exceeded',arcMsg({code:'limit_exceeded'}));
+function zipGuard(input,lim=ARC_LIM){if(input>lim.input)throw limErr();let n=0,total=0;
+ return {entry(){if(++n>lim.entries)throw limErr()},size(s){total+=s;if(!(total<=lim.total&&total<=lim.ratio*Math.max(input,1)))throw limErr()}}}
+async function inflateMax(blob,max){const rd=blob.stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(),parts=[];let n=0;
+ for(;;){const {done,value}=await rd.read();if(done)break;n+=value.length;if(n>max){rd.cancel().catch(()=>{});throw limErr()}parts.push(value)}
+ const out=new Uint8Array(n);let o=0;for(const c of parts){out.set(c,o);o+=c.length}return out}
 async function unpackArchive(file,AR,lim=ARC_LIM){
  if(!AR||!AR.open)throw arcErr('unsupported_format','esta cópia do leitor não descompacta arquivos');
  if(file.size>lim.input)throw arcErr('limit_exceeded','arquivo grande demais');
@@ -1777,7 +1793,7 @@ const caseReply=d=>{if(!d||d.v!==1||typeof d.type!=='string')return null;
   case 'done':return d;
   case 'data':return d.bytes instanceof ArrayBuffer&&d.bytes.byteLength>0&&d.bytes.byteLength<=caseSealedSize(CASE_MAX)?d:null;
   case 'error':return CASE_ERR.has(d.code)?d:null}return null};
-if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,zipFiles,readEXP,expWant,parseICelera,isICelera,readMDB,parseNatus,isNatus,parseEMSA,isEMSA,emHOR,emLBK,parseMeditron,isMeditron,mdLines,mdClean,mdFill,fftMag,parseNK,isNK,nkLOG,nkPNT,nk21E,nsUnzip,nrbfAll,sqlRows,nsWall,nsEvents,parseNeurosoft,readNSPack,nsWant,nxERD,nxENT,nxSTC,nxSNC,nxETC,isBW,parseBW,fotoTrains,fotoHz,xmlText,readEvt,readFas,buildMontage,derive,applyFilters,canon,ARC_LIM,isArchive,isExamFile,ARC_DEPTH,arcPick,arcName,arcMsg,unpackArchive,EMBED_PARENT,embedPortOk,embedOpenMsg,CASE_ORIGIN,CASE_MAX,b64uEnc,b64uDec,caseLinkParse,caseLink,caseExpired,caseDay,caseSealedSize,casePlain,caseSeal,caseOpen,caseHelloOk,caseReply};return}
+if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,zipFiles,readEXP,expWant,parseICelera,isICelera,readMDB,parseNatus,isNatus,parseEMSA,isEMSA,emHOR,emLBK,parseMeditron,isMeditron,mdLines,mdClean,mdFill,fftMag,parseNK,isNK,nkLOG,nkPNT,nk21E,nsUnzip,nrbfAll,sqlRows,nsWall,nsEvents,parseNeurosoft,readNSPack,nsWant,nxERD,nxENT,nxSTC,nxSNC,nxETC,isBW,parseBW,fotoTrains,fotoHz,xmlText,readEvt,readFas,buildMontage,derive,applyFilters,canon,ARC_LIM,isArchive,isExamFile,ARC_DEPTH,arcPick,arcName,arcMsg,zipGuard,inflateMax,unpackArchive,EMBED_PARENT,embedPortOk,embedOpenMsg,CASE_ORIGIN,CASE_MAX,b64uEnc,b64uDec,caseLinkParse,caseLink,caseExpired,caseDay,caseSealedSize,casePlain,caseSeal,caseOpen,caseHelloOk,caseReply};return}
 /* ===== Synthetic DEMO ===== */
 function demo(){
  const fs=256,T=120,N=fs*T,names='FP1 FP2 F7 F3 FZ F4 F8 T3 C3 CZ C4 T4 T5 P3 PZ P4 T6 O1 O2 A1 A2'.split(' ');
@@ -1900,7 +1916,7 @@ async function openFiles(list,pick,depth=0){const fs=[...list];openErr='';if(!fs
  const xps=fs.filter(f=>/\.exp$/i.test(f.name)&&f.size>22);
  if(xps.length&&(!pick||xps.includes(pick))){if(!pick&&xps.length>1){pickExam(fs,xps);return}
   const z=pick||xps[0];$('meta').textContent='Abrindo a exportação do Neuromap…';
-  try{return await openFiles(await readEXP(z))}catch(e){$('meta').textContent='Erro ao abrir: '+e.message;return}}
+  try{return await openFiles(await readEXP(z))}catch(e){openErr=e.code||'parse_failed';$('meta').textContent='Erro ao abrir: '+e.message;return}}
  /* window.eegNative only exists in the optional desktop wrapper (Electron) of the original reader, github.com/marcelouftm-hash/one-global-eeg-reader; on the web it is undefined and these branches are skipped. */
  if(window.eegNative&&!pick){const e0=fs.find(f=>/\.(ex\d|eeg)$/i.test(f.name));if(e0&&!fs.some(f=>/\.(evt|evxml)$/i.test(f.name))){try{for(const s of await window.eegNative.siblings(e0))fs.push(new File([s.data],s.name))}catch(err){}}}
  const nxStem=f=>f.name.replace(/\.[^.]+$/,'').replace(/_\d+$/,'').toLowerCase(),nxm=[...new Map(fs.filter(f=>/\.erd$/i.test(f.name)).map(f=>[nxStem(f),f])).values()];
@@ -1925,7 +1941,7 @@ async function openFiles(list,pick,depth=0){const fs=[...list];openErr='';if(!fs
   else if(ice){const b=base(ice),md=fs.find(f=>/\.mdb$/i.test(f.name)&&base(f)===b)||(ices.length===1&&fs.filter(f=>/\.mdb$/i.test(f.name)).length===1?fs.find(f=>/\.mdb$/i.test(f.name)):null);
    r=parseICelera(await ice.arrayBuffer(),{mdb:md&&await md.arrayBuffer()});nm=ice.name;if(r.note){const n=r.note;setTimeout(()=>flash(n,6000),400)}}
   else if(md){$('meta').textContent='Lendo o exame Meditron…';await new Promise(f=>setTimeout(f,30));r=parseMeditron(await md.arrayBuffer());nm=md.name;if(r.note){const n=r.note;setTimeout(()=>flash(n,6000),400)}}
-  else if(ns){$('meta').textContent='Descompactando o .nspack…';r=await readNSPack(await ns.arrayBuffer());nm=ns.name;if(r.note){const n=r.note;setTimeout(()=>flash(n,6000),400)}}
+  else if(ns){$('meta').textContent='Descompactando o .nspack…';if(ns.size>ARC_LIM.input)throw limErr();r=await readNSPack(await ns.arrayBuffer());nm=ns.name;if(r.note){const n=r.note;setTimeout(()=>flash(n,6000),400)}}
   else if(nsd){const ent={};for(const f of fs)if(nsWant(f.name))ent[f.name]=new Uint8Array(await f.arrayBuffer());r=parseNeurosoft(ent);nm='Neurosoft.DB';if(r.note){const n=r.note;setTimeout(()=>flash(n,6000),400)}}
   else if(nx){const st=nxStem(nx),of=f=>nxStem(f)===st,one=re=>fs.find(f=>of(f)&&re.test(f.name)),buf=async f=>f?await f.arrayBuffer():null,erd=[],etc={};
    for(const f of fs.filter(f=>of(f)&&/\.erd$/i.test(f.name)))erd.push({name:f.name,buf:await f.arrayBuffer()});
@@ -1939,7 +1955,7 @@ async function openFiles(list,pick,depth=0){const fs=[...list];openErr='';if(!fs
   if(!r.signals.length)throw new Error('Sem canais de sinal');
   const tag=t=>{const m=new RegExp(`<${t}>([^<]*)</${t}>`).exec(xml);return m?m[1].trim():''};r.sex=tag('Sexo')||r.hsex||'';r.birth=tag('DataNasc')||r.hbirth||'';r.age=tag('Idade')||r.hage||'';if(!r.age&&r.birth){const [d,m,y]=r.birth.split('/').map(Number),st=r.start;let a=st.getFullYear()-y;if(st.getMonth()+1<m||(st.getMonth()+1===m&&st.getDate()<d))a--;r.age=String(a)}
   load(r,nm)}
- catch(e){openErr=e instanceof RangeError?'out_of_memory':'parse_failed';$('meta').textContent='Erro ao abrir: '+e.message}}
+ catch(e){openErr=e.code==='limit_exceeded'?e.code:e instanceof RangeError?'out_of_memory':'parse_failed';$('meta').textContent='Erro ao abrir: '+e.message}}
 $('open').onclick=$('open2').onclick=()=>$('file').click();
 $('file').onchange=e=>openFiles(e.target.files);$('dir').onchange=e=>openFiles(e.target.files);$('opendir').onclick=()=>$('dir').click();
 $('demo').onclick=()=>load(demo(),'exemplo.edf');

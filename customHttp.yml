@@ -18,7 +18,7 @@ customHeaders:
       - key: Content-Security-Policy
         value: >-
           default-src 'none';
-          script-src 'wasm-unsafe-eval' 'sha256-rW9IjQjbKyq5ZcCpfgd2AlCeSBIdDNQi/n9oGtnPjwo=' 'sha256-Pl4L1Z3edQYdtRthcmV3fuI9/D77Ni63YXScpT0Ckyk=' 'sha256-0F2pFxn+yqfgJLbzQYdi/RMZlLp13y44Brd1JwMTFXI=';
+          script-src 'wasm-unsafe-eval' 'sha256-rW9IjQjbKyq5ZcCpfgd2AlCeSBIdDNQi/n9oGtnPjwo=' 'sha256-Pl4L1Z3edQYdtRthcmV3fuI9/D77Ni63YXScpT0Ckyk=' 'sha256-A8uOzzAo3GUcb2wETIS3HxwA6FGgYGgyAsVNGin8GYU=';
           style-src 'sha256-6pmCJWzeVHDjMJWTcS7vfyH3qfubhataGhPHA8qyfsk=';
           style-src-attr 'unsafe-inline';
           img-src 'self' data: blob:;

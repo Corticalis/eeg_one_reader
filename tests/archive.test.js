@@ -105,6 +105,46 @@ test('limits: entry count, total size, ratio and input size', async () => {
   assert.strictEqual(ok.length, 1);
 });
 
+// Minimal deflated ZIP; `declared` overrides the unpacked size written in the headers.
+const zlib = require('node:zlib');
+function deflatedZip(entries) {
+  const loc = [], cen = []; let off = 0;
+  for (const { name, data, declared = data.length } of entries) {
+    const n = Buffer.from(name), d = zlib.deflateRawSync(data);
+    const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(8, 8);
+    h.writeUInt32LE(d.length, 18); h.writeUInt32LE(declared, 22); h.writeUInt16LE(n.length, 26);
+    const e = Buffer.alloc(46); e.writeUInt32LE(0x02014b50, 0); e.writeUInt16LE(8, 10); e.writeUInt32LE(d.length, 20); e.writeUInt32LE(declared, 24); e.writeUInt16LE(n.length, 28); e.writeUInt32LE(off, 42);
+    loc.push(h, n, d); cen.push(e, n); off += 30 + n.length + d.length;
+  }
+  const cd = Buffer.concat(cen), end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16);
+  return Buffer.concat([...loc, cd, end]);
+}
+const NS_ENTRY = 'NSData/x_NeuroSoft.EEGPlugIn.EEGCheckupData.5';
+// The same archive content through both readers: .exp (zipFiles) and .nspack (nsUnzip)
+const readers = (C) => ({
+  exp: (entries, lim) => C.zipFiles(asFile(deflatedZip(entries.map((e) => ({ ...e, name: e.name || 'a.EX0' }))), 'a.exp'), '.exp', C.expWant, lim),
+  nspack: (entries, lim) => { const z = deflatedZip(entries.map((e) => ({ ...e, name: e.name || NS_ENTRY }))); return C.nsUnzip(z.buffer.slice(z.byteOffset, z.byteOffset + z.length), C.nsWant, lim); },
+});
+
+for (const kind of ['exp', 'nspack']) {
+  test(`limits also apply to .${kind}: ratio, false sizes, total, entries and input`, async () => {
+    const C = loadCore(), read = readers(C)[kind], L = C.ARC_LIM;
+    const isLim = (e) => e.code === 'limit_exceeded' && /limites de segurança/.test(e.message);
+    const zeros = Buffer.alloc(5e6), text = Buffer.from('exame '.repeat(50));
+    await assert.rejects(read([{ data: zeros }]), isLim); // ~1000:1
+    await assert.rejects(read([{ data: zeros, declared: 100 }]), isLim); // says 100 bytes, unpacks 5 MB
+    await assert.rejects(read([{ data: text }], { ...L, total: 299 }), isLim);
+    await assert.rejects(read([{ data: text }, { name: 'x.txt', data: text }], { ...L, entries: 1 }), isLim);
+    await assert.rejects(read([{ data: text }], { ...L, input: 10 }), isLim);
+    // within the limits; an entry that is not used does not count toward the size
+    const ok = await read([{ data: text }, { name: 'video.wmv', data: zeros }]);
+    assert.strictEqual(Object.keys(ok).length, 1);
+    const got = kind === 'exp' ? Buffer.from(await ok[0].arrayBuffer()) : Buffer.from(ok[NS_ENTRY]);
+    assert.deepStrictEqual(got, text);
+  });
+}
+
 test('links, devices, encrypted entries and duplicate names are skipped', async () => {
   const { unpackArchive } = loadCore();
   const out = await unpackArchive(asFile(Buffer.alloc(100)), fakeAR([
