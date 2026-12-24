@@ -5,7 +5,7 @@ exports an exam as a single `.nspack` file. The user selects that file; the
 reader also accepts the same content unzipped (a folder with `Neurosoft.DB`
 and the `NSData` files).
 
-These notes come from one real exam (software "Versão 2.0.26.1 de 22/03/2023
+These notes come mainly from one real exam (software "Versão 2.0.26.1 de 22/03/2023
 (64-bit)", 500 Hz, 20 minutes, no video) and from an EDF and a PDF exported
 from it by the Neurosoft software. No vendor software was decompiled or
 disassembled, and no third-party code was copied: the zip, SQLite and
@@ -61,7 +61,8 @@ header. The reader multiplies by 10⁶ and shows µV. The sample's 31 curves are
 22 EEG inputs (`FP1 F3 C3 P3 O1 F7 T3 T5 FZ PZ A1 FP2 F4 C4 P4 O2 F8 T4 T6 FPZ
 CZ OZ`), `E1`–`E4`, `Temperature`, `PG`, one unnamed input and `DC1`/`DC2`.
 The reader keeps EEG and polygraphic curves, and leaves out EEG curves that
-span less than 5 µV over the whole exam (electrode not connected: `FPZ` and
+span less than 5 µV over the whole exam, or typically less than 0.5 µV within a
+second (electrode not connected: `FPZ` and
 `OZ` in the sample, which also flat-line in the vendor EDF) and polygraphic
 curves that are flat (`E2`–`E4`). `Temperature`, `PG` and `DC` carry no usable
 signal in the sample and are not shown.
@@ -85,6 +86,36 @@ the sample (labels `FP1-A1`, `FP2-A2`, …, `FZ-A2`, `CZ-A1`, `ECG`; filtered
 derivation matches with r ≈ 0.998, gain 0.995 and zero lag, with the same
 sign, including the cross-side `FZ-A2` and `CZ-A1`. The EDF's ECG (in mV) is
 the `E1` curve (r ≈ 0.99).
+
+### Software 2.0.29: 50 channels described for a 31-channel amplifier
+
+A second real exam (software "Versão 2.0.29.0 de 12/05/2025 (64-bit)", same
+amplifier type in `Checkup.0`: `EEG4AmplifierState`, `deviceType` 3) describes
+50 curves instead of 31, in the order `FP1 FP2 F3 F4 C3 C4 …`, all of `type` 6 and
+all recorded against `R`. Only hardware channels 0–30 have samples; the other 19
+`.nscurve` files are empty. **The samples do not follow those names**: they are in
+the physical order of the amplifier, the same as in the first sample
+(`FP1 F3 C3 P3 O1 F7 T3 T5 FZ PZ A1 FP2 F4 C4 P4 O2 F8 T4 T6 FPZ CZ OZ E1–E4 …`),
+with the same A1/A2 references. Evidence, from the signal itself:
+
+- the curve named `A1` is an ECG (about 55 bpm), and it sits at the `E1` input;
+- the unconnected (`PZ`, `ECG`) and all-zero curves fall on `FPZ`, `OZ`, `E2`–`E4`;
+- correlation between channels versus electrode distance: r = −0.72 in the
+  amplifier order, 0.06 with the stored names (first sample: −0.66). The best of
+  20,000 random orders reached −0.42.
+
+The reader uses the amplifier order when (1) more than 31 curves are described
+and exactly hardware channels 0–30 have samples, and (2) neighboring electrodes
+are clearly more alike in that order than with the stored names. It then shows a
+permanent warning that the names were corrected. If the signal favors the stored
+names they are kept; if it cannot tell, they are kept with a warning.
+
+This correction is **not yet confirmed** against an EDF or PDF exported by the
+Neurosoft software from such an exam.
+
+In this version polygraphic and auxiliary inputs are also `type` 6: a curve with
+no electrode of its name in the recording montage is shown as polygraphic if it is
+named `ECG`, `E1`… and left out otherwise (`DC1`, `DC2`, `PG`).
 
 ## Events (`CurveSet.points`)
 

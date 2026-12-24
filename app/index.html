@@ -1453,7 +1453,8 @@ function parseNK(buf,x={}){
   NSData/<guid>_NeuroSoft.EEGPlugIn.DBStreamCurve.<id>.nscurve: one channel's signal, float32 little-endian in volts.
  In the sample (Neuron-Spectrum, software 2.0.26.1, 500 Hz) each left-side channel and Fz/Pz was recorded against A1, the right-side ones, Cz, Fpz and Oz against A2,
  and the "A1" channel is A1 - A2. With it the reader moves all channels to the linked-ears average ((A1+A2)/2) and creates A1 and A2: bipolar and ipsilateral derivations are exact.
- Scale (volts), sign and references checked against the EDF exported by the Neurosoft software from the same exam (r 0.998, zero lag). */
+ Scale (volts), sign and references checked against the EDF exported by the Neurosoft software from the same exam (r 0.998, zero lag).
+ Software 2.0.29 describes 50 channels (FP1, FP2, F3, F4..., all type 6, against "R") even for the 31-channel amplifier, whose signals stay in the amplifier's own order: see nsAmpOrder. */
 const NS_TICK0=621355968000000000n,tu=new TextDecoder();
 /* .NET date/time (64 bits: 100 ns ticks since 0001 + 2 kind bits) -> ms in "wall-clock time" (local components) */
 function nsWall(v){if(v==null)return null;const t=BigInt.asUintN(64,BigInt(v))&0x3fffffffffffffffn;if(t<NS_TICK0)return null;const u=new Date(Number((t-NS_TICK0)/10000n));
@@ -1547,6 +1548,32 @@ function nsEvents(pts){const ann=[],seen=new Set();
   if(!text)continue;const k=text+'|'+Math.round(q.time);if(seen.has(k))continue;seen.add(k);ann.push({t:Math.max(0,q.time),text,ty})}
  /* the end of a test that coincides with the start of the next one only repeats the mark */
  return ann.filter(a=>!(a.ty===999&&ann.some(b=>b.ty===998&&Math.abs(b.t-a.t)<1))).map(({t,text})=>({t,text}))}
+/* Physical channel order of the 31-channel amplifier (Neuron-Spectrum-AM): [name, curve type, recorded against]; '' = not shown */
+const NS_AMP=[...'FP1 F3 C3 P3 O1 F7 T3 T5 FZ PZ'.split(' ').map(l=>[l,6,'A1']),['A1',6,'A2'],...'FP2 F4 C4 P4 O2 F8 T4 T6 FPZ CZ OZ'.split(' ').map(l=>[l,6,'A2']),...['E1','E2','E3','E4'].map(l=>[l,1,'']),...Array(5).fill(['',0,''])];
+/* Mean correlation between neighboring electrodes (4-25 Hz or so), for channels called names[i]: high only if the names are right */
+const NS_NEAR='FP1-F3 F3-C3 C3-P3 P3-O1 FP2-F4 F4-C4 C4-P4 P4-O2 F7-T3 T3-T5 F8-T4 T4-T6 FZ-CZ T5-O1 T6-O2'.split(' ').map(s=>s.split('-'));
+function nsNear(sig,names,fs){const w=Math.max(1,Math.round(fs/50)),by={};
+ names.forEach((l,i)=>{const x=sig[i];if(!l||!x||x.length<4*w)return;
+  /* moving average (low-pass) and then a difference over the same span (high-pass) */
+  const c=new Float64Array(x.length+1);for(let k=0;k<x.length;k++)c[k+1]=c[k]+x[k];const y=new Float64Array(x.length-2*w);let lo=Infinity,hi=-Infinity;
+  for(let k=0;k<y.length;k++){y[k]=(c[k+2*w]-2*c[k+w]+c[k])/w;if(x[k]<lo)lo=x[k];if(x[k]>hi)hi=x[k]}
+  if(hi-lo>=5e-6)by[l]=y});
+ let s=0,n=0;for(const [a,b] of NS_NEAR){const A=by[a],B=by[b];if(!A||!B)continue;
+  /* 1-s blocks, median of the correlations: artifacts weigh little */
+  const L=Math.round(fs),v=[];for(let o=0;o+L<=Math.min(A.length,B.length);o+=L){let ab=0,aa=0,bb=0;for(let k=o;k<o+L;k++){ab+=A[k]*B[k];aa+=A[k]*A[k];bb+=B[k]*B[k]}if(aa>0&&bb>0)v.push(ab/Math.sqrt(aa*bb))}
+  if(v.length){v.sort((p,q)=>p-q);s+=v[v.length>>1];n++}}
+ return n>=6?s/n:null}
+/* Exams saved by software 2.0.29 with the 31-channel amplifier: 50 channels described, only hardware channels 0-30 with samples.
+ The samples follow the amplifier's order (NS_AMP), not the names. The names are replaced only if the signal agrees (neighbors more alike). -> 'amp', 'doubt' or '' */
+function nsAmpOrder(curves,sigOf){const H=curves.map(({c})=>c.hardwareChannel),full=curves.filter(q=>q.raw&&q.raw.length>=4);
+ if(curves.length<=NS_AMP.length||full.length!==NS_AMP.length||new Set(H).size!==H.length||!full.every(q=>q.c.hardwareChannel>=0&&q.c.hardwareChannel<NS_AMP.length))return '';
+ const o=[...full].sort((a,b)=>a.c.hardwareChannel-b.c.hardwareChannel),lab=o.map(q=>q.lab.toUpperCase());
+ if(NS_AMP.every(([l],i)=>!l||l===lab[i]))return '';
+ const sig=o.map(sigOf),fs=o[0].c.frequency,a=nsNear(sig,NS_AMP.map((x,i)=>i===10?'':x[0]),fs),b=nsNear(sig,lab,fs);
+ return a!=null&&a>.2&&a>(b??0)+.1?'amp':b!=null&&b>.2&&b>(a??0)+.1?'':'doubt'}
+/* input with nothing connected: typically under 0.5 µV peak to peak in 1 s (an isolated glitch does not count) */
+function nsStill(d,fs){const L=Math.round(fs)||1,v=[];for(let o=0;o+L<=d.length;o+=L){let lo=Infinity,hi=-Infinity;for(let k=o;k<o+L;k++){if(d[k]<lo)lo=d[k];if(d[k]>hi)hi=d[k]}v.push(hi-lo)}
+ v.sort((a,b)=>a-b);return v.length>0&&v[v.length>>1]<.5}
 function parseNeurosoft(ent){
  const names=Object.keys(ent),base=n=>n.replace(/^.*[\\/]/,''),warn=[];
  const dk=names.filter(n=>/_NeuroSoft\.EEGPlugIn\.EEGCheckupData\.\d+$/i.test(base(n))).sort();
@@ -1559,7 +1586,7 @@ function parseNeurosoft(ent){
  let set=roots.find(r=>r&&/\.CurveSet$/.test(r.$));if(!set&&typeof data.eegCurves==='string')set=more(data.eegCurves).find(r=>r&&/\.CurveSet$/.test(r.$));
  if(!set)throw new Error('o .nspack não tem a lista de canais (CurveSet)');
  const curves=[];for(const k of String(set.ItemNames||'').split(';').filter(Boolean)){const id=+k.split('.').pop();
-  let c=roots.find(r=>r&&/StreamCurve$/.test(r.$)&&r.id===id);if(!c)c=more(k).find(r=>r&&/StreamCurve$/.test(r.$));if(c)curves.push({k,c})}
+  let c=roots.find(r=>r&&/StreamCurve$/.test(r.$)&&r.id===id);if(!c)c=more(k).find(r=>r&&/StreamCurve$/.test(r.$));if(c){const n=byKey(k+'.nscurve');curves.push({k,c,raw:n?ent[n]:null,lab:(c.Properties&&c.Properties.Text||'').trim()})}}
  /* recording montage: passive electrode of each active electrode */
  const pas={};for(const L of (data.registrationMontage&&data.registrationMontage.links&&data.registrationMontage.links.ListItems)||[]){const a=L&&L.activeElectrod&&L.activeElectrod.name,b=L&&L.passiveElectrod&&L.passiveElectrod.name;if(a&&b&&!(a.toUpperCase() in pas))pas[a.toUpperCase()]=b.toUpperCase()}
  /* name given to the polygraphic channel in the montages (e.g. E1 -> ECG, newName field) */
@@ -1567,14 +1594,23 @@ function parseNeurosoft(ent){
   if(o.polyChannel&&typeof o.polyChannel.name==='string'&&typeof o.newName==='string'&&o.newName.trim()&&!(o.polyChannel.name.toUpperCase() in alias))alias[o.polyChannel.name.toUpperCase()]=o.newName.trim();
   for(const k in o)walk(o[k],d+1)};walk(data,0);
  const ch=[],flat=[];let fs=0,N=0;
- for(const {k,c} of curves){const ty=c.type&&c.type.value__,lab=(c.Properties&&c.Properties.Text||'').trim();if(!lab||(ty!==6&&ty!==1))continue;
-  const n=byKey(k+'.nscurve');if(!n){warn.push(`sem o sinal de ${lab}`);continue}const raw=ent[n],len=Math.min(c.dataLength!=null?Number(c.dataLength):Infinity,raw.length>>2);
+ const f32=raw=>{const dv=new DataView(raw.buffer,raw.byteOffset,raw.byteLength),d=new Float32Array(raw.length>>2);for(let i=0;i<d.length;i++)d[i]=dv.getFloat32(4*i,true);return d};
+ const ord=nsAmpOrder(curves,q=>f32(q.raw));
+ if(ord==='amp')warn.push('nomes dos canais gravados em ordem diferente da do amplificador: corrigidos pela ordem do aparelho');
+ if(ord==='doubt')warn.push('os nomes dos canais podem não corresponder aos eletrodos');
+ for(const {c,raw,lab:stored} of curves){let ty=c.type&&c.type.value__,lab=stored,ref=pas[lab.toUpperCase()]||'';
+  if(ord==='amp'){if(!raw||raw.length<4)continue;[lab,ty,ref]=NS_AMP[c.hardwareChannel]}
+  /* newer software marks every input as type 6: without an electrode in the recording montage it is ECG/polygraphic or not a biosignal (DC, PG) */
+  else if(ty===6&&Object.keys(pas).length&&!(lab.toUpperCase() in pas))ty=/^(E\d+|ECG|EKG|EOG|EMG)/i.test(lab)?1:0;
+  if(!lab||(ty!==6&&ty!==1))continue;
+  if(!raw){warn.push(`sem o sinal de ${lab}`);continue}if(!raw.length&&Number(c.dataLength||0)===0)continue;/* input the amplifier does not have */
+  const len=Math.min(c.dataLength!=null?Number(c.dataLength):Infinity,raw.length>>2);
   if(c.units&&c.units.value__!==1)warn.push(`unidade ${c.units.value__} em ${lab}`);
   const dv=new DataView(raw.buffer,raw.byteOffset,raw.byteLength),d=new Float32Array(len);let lo=Infinity,hi=-Infinity;
   for(let i=0;i<len;i++){const v=dv.getFloat32(4*i,true)*1e6;d[i]=v;if(v<lo)lo=v;if(v>hi)hi=v}
-  if(!(hi-lo>=5)){if(ty===6)flat.push(lab);continue}
+  if(!(hi-lo>=5)||nsStill(d,c.frequency)){if(ty===6)flat.push(lab);continue}
   if(!fs)fs=c.frequency;if(c.frequency!==fs){warn.push(`${lab} com outra amostragem: ignorado`);continue}
-  ch.push({label:ty===1&&alias[lab.toUpperCase()]||lab,eeg:ty===6,ref:pas[lab.toUpperCase()]||'',unit:'µV',fs,data:d});N=Math.max(N,len)}
+  ch.push({label:ty===1&&alias[lab.toUpperCase()]||lab,eeg:ty===6,ref,unit:'µV',fs,data:d});N=Math.max(N,len)}
  if(!ch.length)throw new Error('o .nspack não tem canais de EEG com sinal');
  /* reference: channels against A1 and against A2 + the A1 channel (= A1 - A2) -> all against the linked-ears average, with their own A1 and A2 */
  const E=ch.filter(c=>c.eeg),refs=new Set(E.filter(c=>!/^A[12]$/i.test(c.label)).map(c=>c.ref)),ear=E.find(c=>/^A[12]$/i.test(c.label)&&/^A[12]$/.test(c.ref)&&c.ref!==c.label.toUpperCase());
@@ -1663,6 +1699,11 @@ function qeeg(rec,opt={}){
  out_of_memory. */
 const ARC_LIM={input:2*2**30,entries:10000,total:4*2**30,ratio:200};
 const isArchive=n=>/\.(zip|rar|7z)$/i.test(n||'');
+/* loose files that look like an exam: with one of these, an archive found next to it inside another archive is not opened */
+const isExamFile=n=>/\.(ex\d+|eeg|dat|erd|plg|mdt|nspack|exp|edf|bdf|rec)$/i.test(n||'')||/_NeuroSoft\.EEGPlugIn\.EEGCheckupData\.\d+$/i.test(n||'');
+/* archives to open among fs; depth = how many archives we are already inside (an exam zipped twice is opened, deeper nesting is not) */
+const ARC_DEPTH=2;
+const arcPick=(fs,depth=0)=>depth>=ARC_DEPTH||(depth>0&&fs.some(f=>f.size>0&&isExamFile(f.name)))?[]:fs.filter(f=>f.size>0&&isArchive(f.name));
 const arcErr=(code,msg)=>Object.assign(new Error(msg),{code});
 function arcName(p){const s=String(p==null?'':p);
  if(!s||/[\u0000-\u001f\u007f]/.test(s)||/^([\\/]|[a-z]:)/i.test(s)||/[\\/]$/.test(s))return '';
@@ -1736,7 +1777,7 @@ const caseReply=d=>{if(!d||d.v!==1||typeof d.type!=='string')return null;
   case 'done':return d;
   case 'data':return d.bytes instanceof ArrayBuffer&&d.bytes.byteLength>0&&d.bytes.byteLength<=caseSealedSize(CASE_MAX)?d:null;
   case 'error':return CASE_ERR.has(d.code)?d:null}return null};
-if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,zipFiles,readEXP,expWant,parseICelera,isICelera,readMDB,parseNatus,isNatus,parseEMSA,isEMSA,emHOR,emLBK,parseMeditron,isMeditron,mdLines,mdClean,mdFill,fftMag,parseNK,isNK,nkLOG,nkPNT,nk21E,nsUnzip,nrbfAll,sqlRows,nsWall,nsEvents,parseNeurosoft,readNSPack,nsWant,nxERD,nxENT,nxSTC,nxSNC,nxETC,isBW,parseBW,fotoTrains,fotoHz,xmlText,readEvt,readFas,buildMontage,derive,applyFilters,canon,ARC_LIM,isArchive,arcName,arcMsg,unpackArchive,EMBED_PARENT,embedPortOk,embedOpenMsg,CASE_ORIGIN,CASE_MAX,b64uEnc,b64uDec,caseLinkParse,caseLink,caseExpired,caseDay,caseSealedSize,casePlain,caseSeal,caseOpen,caseHelloOk,caseReply};return}
+if(typeof window==='undefined'){module.exports={qeeg,readFFT,parseMontDAT,pretty,parseEDF,parseEX0,zipFiles,readEXP,expWant,parseICelera,isICelera,readMDB,parseNatus,isNatus,parseEMSA,isEMSA,emHOR,emLBK,parseMeditron,isMeditron,mdLines,mdClean,mdFill,fftMag,parseNK,isNK,nkLOG,nkPNT,nk21E,nsUnzip,nrbfAll,sqlRows,nsWall,nsEvents,parseNeurosoft,readNSPack,nsWant,nxERD,nxENT,nxSTC,nxSNC,nxETC,isBW,parseBW,fotoTrains,fotoHz,xmlText,readEvt,readFas,buildMontage,derive,applyFilters,canon,ARC_LIM,isArchive,isExamFile,ARC_DEPTH,arcPick,arcName,arcMsg,unpackArchive,EMBED_PARENT,embedPortOk,embedOpenMsg,CASE_ORIGIN,CASE_MAX,b64uEnc,b64uDec,caseLinkParse,caseLink,caseExpired,caseDay,caseSealedSize,casePlain,caseSeal,caseOpen,caseHelloOk,caseReply};return}
 /* ===== Synthetic DEMO ===== */
 function demo(){
  const fs=256,T=120,N=fs*T,names='FP1 FP2 F7 F3 FZ F4 F8 T3 C3 CZ C4 T4 T5 P3 PZ P4 T6 O1 O2 A1 A2'.split(' ');
@@ -1845,16 +1886,16 @@ function savePage(){if(!rec)return;const o=S(),k=pos.toFixed(2)+o.mont;if(pages.
  pages.push({k,t0:pos,sec:o.page,mont:o.mont,sens:o.sens,lff:o.lff,hff:o.hff,notch:o.notch,hid:new Set(hid)});pages.sort((a,b)=>a.t0-b.t0);flash(`Página ${fmtT(pos)} gravada`);listEvents()}
 let ft;function flash(t,ms=1600){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(ft);ft=setTimeout(()=>$('toast').hidden=true,ms)}
 /* list to pick an exam when the folder (or the selection) holds several */
-function pickExam(fs,cand){const box=$('empty');box.hidden=false;box.querySelector('.card').innerHTML='<h2>Escolha o exame</h2><p>Esta pasta tem '+cand.length+' exames.</p><div id="exlist" class="row" style="flex-direction:column;align-items:stretch"></div>';
- cand.sort((a,b)=>a.name.localeCompare(b.name)).forEach((f,i)=>{const b=document.createElement('button');b.textContent=(isAnon()?'Exame '+(i+1):f.name.replace(/(_\d+)?\.(ex\d+|eeg|dat|erd|plg|mdt|nspack|exp|zip|rar|7z)$/i,''))+'  ·  '+(f.size/1e6).toFixed(1)+' MB';b.style.textAlign='left';b.onclick=()=>openFiles(fs,f);$('exlist').append(b)});$('meta').textContent='Pasta com vários exames'}
+function pickExam(fs,cand,depth){const box=$('empty');box.hidden=false;box.querySelector('.card').innerHTML='<h2>Escolha o exame</h2><p>Esta pasta tem '+cand.length+' exames.</p><div id="exlist" class="row" style="flex-direction:column;align-items:stretch"></div>';
+ cand.sort((a,b)=>a.name.localeCompare(b.name)).forEach((f,i)=>{const b=document.createElement('button');b.textContent=(isAnon()?'Exame '+(i+1):f.name.replace(/(_\d+)?\.(ex\d+|eeg|dat|erd|plg|mdt|nspack|exp|zip|rar|7z)$/i,''))+'  ·  '+(f.size/1e6).toFixed(1)+' MB';b.style.textAlign='left';b.onclick=()=>openFiles(fs,f,depth);$('exlist').append(b)});$('meta').textContent='Pasta com vários exames'}
 let openErr='';
-async function openFiles(list,pick,inner){const fs=[...list];openErr='';if(!fs.length)return;
- /* .zip, .rar or .7z (only as chosen by the user, not inside another archive): decompress here and open the files inside as if they were loose files */
- const arcs=inner?[]:fs.filter(f=>isArchive(f.name)&&f.size>0);
- if(arcs.length&&(!pick||arcs.includes(pick))){if(!pick&&arcs.length>1){pickExam(fs,arcs);return}
+async function openFiles(list,pick,depth=0){const fs=[...list];openErr='';if(!fs.length)return;
+ /* .zip, .rar or .7z, also one inside another (arcPick): decompress here and open the files inside as if they were loose files */
+ const arcs=arcPick(fs,depth);
+ if(arcs.length&&(!pick||arcs.includes(pick))){if(!pick&&arcs.length>1){pickExam(fs,arcs,depth);return}
   const z=pick||arcs[0];$('meta').textContent='Descompactando…';await frame();
   let inside;try{inside=await unpackArchive(z,window.LeitorArchive)}catch(e){openErr=e.code||'archive_corrupt';$('meta').textContent='Erro ao abrir: '+arcMsg(e);return}
-  return await openFiles(inside,undefined,true)}
+  return await openFiles(inside,undefined,depth+1)}
  /* Neuromap .exp (export): a zip with the exam folder; open its entries as if they were loose files */
  const xps=fs.filter(f=>/\.exp$/i.test(f.name)&&f.size>22);
  if(xps.length&&(!pick||xps.includes(pick))){if(!pick&&xps.length>1){pickExam(fs,xps);return}

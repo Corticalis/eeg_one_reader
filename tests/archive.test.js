@@ -67,6 +67,23 @@ test('extracts a zip with the embedded libarchive', async () => {
   assert.ok(new Uint8Array(await edf.arrayBuffer()).every((x) => x === 7));
 });
 
+test('an exam zipped twice: the inner archive is picked, up to two levels', async () => {
+  const { unpackArchive, arcPick, isExamFile } = loadCore();
+  const LA = loadArchive();
+  const inner = makeZip([{ name: 'paciente.nspack', data: Buffer.alloc(500, 3) }]);
+  const outer = asFile(makeZip([{ name: 'pasta/paciente.zip', data: inner }]));
+  assert.deepStrictEqual(arcPick([outer]), [outer]);
+  const l1 = await unpackArchive(outer, LA);
+  const pick = arcPick(l1, 1);
+  assert.deepStrictEqual(pick.map((f) => f.name), ['paciente.zip']);
+  const l2 = await unpackArchive(pick[0], LA);
+  assert.deepStrictEqual(l2.map((f) => [f.name, f.size]), [['paciente.nspack', 500]]);
+  assert.deepStrictEqual(arcPick([asFile(inner)], 2), []); // no third level
+  // a loose exam next to an inner archive wins
+  assert.deepStrictEqual(arcPick([asFile(Buffer.alloc(9), 'x.EDF'), asFile(inner)], 1), []);
+  assert.ok(isExamFile('a.EX0') && isExamFile('b.dat') && !isExamFile('laudo.pdf') && !isExamFile('a.zip'));
+});
+
 test('rejects files that are not archives, damaged archives and missing support', async () => {
   const { unpackArchive } = loadCore();
   const LA = loadArchive();

@@ -284,6 +284,56 @@ test('falls back to the exam date in Neurosoft.DB without "Iniciar registro"', a
   assert.deepStrictEqual([r.start.getDate(), r.start.getHours(), r.start.getMinutes()], [14, 9, 0]);
 });
 
+// ---------- software 2.0.29: 50 channels described (all type 6, against "R"), 31 with samples ----------
+const NAMES29 = [...'FP1 FP2 F3 F4 C3 C4 P3 P4 O1 O2 F7 F8 T3 T4 T5 T6 FPZ FZ CZ PZ OZ ECG A1 A2'.split(' '), '', '', 'DC1', 'DC2', 'PG', '', '',
+  '', ...Array.from({ length: 11 }, (_, i) => 'X' + (i + 1)), '', 'E1', 'E2', 'E3', 'E4', '', 'PPG'];
+const AMP31 = 'FP1 F3 C3 P3 O1 F7 T3 T5 FZ PZ A1 FP2 F4 C4 P4 O2 F8 T4 T6 FPZ CZ OZ E1 E2 E3 E4'.split(' ');
+const XY = { FP1: [-.3, .95], FP2: [.3, .95], F7: [-.8, .6], F3: [-.5, .6], FZ: [0, .6], F4: [.5, .6], F8: [.8, .6], T3: [-1, 0], C3: [-.6, 0], CZ: [0, 0], C4: [.6, 0], T4: [1, 0], T5: [-.8, -.6], P3: [-.5, -.6], PZ: [0, -.6], P4: [.5, -.6], T6: [.8, -.6], O1: [-.3, -.95], O2: [.3, -.95] };
+// Synthetic scalp signal: 12 rhythms at different places, each fading with distance, so neighbors look alike.
+const SRC = Array.from({ length: 12 }, (_, i) => ({ x: Math.cos(i * 2.4) * Math.sqrt((i + .5) / 12), y: Math.sin(i * 2.4) * Math.sqrt((i + .5) / 12), hz: 5 + i * .77, ph: i }));
+const scalp = (l) => (i) => !XY[l] ? 0 : SRC.reduce((s, q) => s + 2e-5 * Math.exp(-((XY[l][0] - q.x) ** 2 + (XY[l][1] - q.y) ** 2) / .3) * Math.sin(2 * Math.PI * q.hz * i / FS + q.ph), 0);
+function entries29(order) {
+  const g = '99999999-1111-2222-3333-444444444444', ids = NAMES29.map((_, k) => 12 + k);
+  const links = NAMES29.filter((n) => n && !/^(ECG|DC|PG|E\d|PPG)/.test(n)).map((n) => link(n, 'R'));
+  links.push(polyLink('E1', 'ECG'));
+  const data = { $: 'NeuroSoft.EEGPlugIn.EEGCheckupData', id: 5, eegCurves: 'NeuroSoft.Curves.CurveSet.6', registrationMontage: { $: 'NeuroSoft.EEG.EEGMontageMaker.MontageHead', links: { $: 'NeuroSoft.Common.SerializedList`1', ListItems: links } } };
+  const set = { $: 'NeuroSoft.Curves.CurveSet', id: 6, ItemNames: ids.map((i) => `NeuroSoft.EEGPlugIn.DBStreamCurve.${i}`).join(';'), points: { $: 'NeuroSoft.Common.CurvePoints', ListItems: [] } };
+  const curves = NAMES29.map((label, k) => ({ $: 'NeuroSoft.EEGPlugIn.DBStreamCurve', id: ids[k], Properties: { $: 'NeuroSoft.Curves.CurveProperties', Inverse: true, Text: label }, units: enumV('NeuroSoft.Common.CurveUnits', 1), type: enumV('NeuroSoft.Common.CurveType', k === 49 ? 13 : 6), hardwareChannel: k, frequency: FS, dataLength: BigInt(k < 31 ? N : 0), dbl: ['frequency'] }));
+  const ent = { 'Neurosoft.DB': sqliteDB(), [`NSData/${g}_NeuroSoft.EEGPlugIn.EEGCheckupData.5`]: Buffer.concat([stream(data), stream(set), ...curves.map(stream)]) };
+  NAMES29.forEach((_, k) => {
+    const l = order[k], f = l === 'A1' ? EAR : l === 'E1' || l === 'ECG' ? sine(500, 1) : l === 'OZ' ? (i) => (i === 3 ? 9e-6 : 0) : scalp(l);
+    const b = Buffer.alloc(k < 31 ? N * 4 : 0); for (let i = 0; i < b.length / 4; i++) b.writeFloatLE(f(i), i * 4);
+    ent[`NSData/${g}_NeuroSoft.EEGPlugIn.DBStreamCurve.${ids[k]}.nscurve`] = b;
+  });
+  return ent;
+}
+
+test('software 2.0.29 with the 31-channel amplifier: names follow the amplifier order', async () => {
+  const r = await C.readNSPack(zip(entries29(AMP31)));
+  assert.match(r.warn, /corrigidos pela ordem do aparelho/);
+  assert.strictEqual(r.reref, 'A1+A2');
+  assert.deepStrictEqual(r.signals.map((s) => s.label), 'FP1 F3 C3 P3 O1 F7 T3 T5 FZ PZ A1 A2 FP2 F4 C4 P4 O2 F8 T4 T6 CZ ECG'.split(' '));
+  assert.deepStrictEqual(r.flat, ['FPZ', 'OZ']); // OZ has one isolated glitch above 5 µV
+  for (const i of [5, 210]) {
+    for (const l of ['F3', 'O1', 'FZ']) assert.ok(close(sig(r, l).data[i] - sig(r, 'A1').data[i], scalp(l)(i) * 1e6, 1e-2), l);
+    for (const l of ['F4', 'O2', 'CZ']) assert.ok(close(sig(r, l).data[i] - sig(r, 'A2').data[i], scalp(l)(i) * 1e6, 1e-2), l);
+  }
+  assert.ok(close(sig(r, 'ECG').data[25], 500));
+});
+
+test('same description, but the signal agrees with the stored names: names are kept', async () => {
+  const r = await C.readNSPack(zip(entries29(NAMES29)));
+  assert.strictEqual(r.warn, '');
+  assert.ok(close(sig(r, 'F4').data[7], scalp('F4')(7) * 1e6, 1e-2));
+  assert.ok(sig(r, 'ECG'));
+  assert.ok(!r.signals.some((s) => /^(DC|PG|X)/.test(s.label)) && !r.flat.some((l) => /^X/.test(l)));
+});
+
+test('same description, but the signal cannot tell the order: names are kept, with a warning', async () => {
+  const r = await C.readNSPack(zip(entries29(NAMES29.map((n) => (n === 'FP1' ? n : '')))));
+  assert.match(r.warn, /podem não corresponder/);
+});
+
 test('opens the unzipped folder (files by bare name)', () => {
   const ent = buildEntries();
   const flat = {};
