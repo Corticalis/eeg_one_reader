@@ -35,7 +35,9 @@ Error codes: `unsupported_format`, `archive_corrupt`, `limit_exceeded`,
 
 The archive goes through the same path as an archive chosen with **Abrir exame**:
 decompression with libarchive (WebAssembly), limits (10,000 entries, 4 GiB
-unpacked, ratio 200, base names only), then the regular loader.
+unpacked, ratio 200, base names only), then the regular loader. An archive
+inside the archive is also opened, one level down and with the same limits,
+when no exam file sits next to it.
 
 The guards live in the core script (`embedPortOk`, `embedOpenMsg`) and are covered
 by `tests/archive.test.js`.

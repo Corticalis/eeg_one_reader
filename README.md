@@ -17,7 +17,7 @@ first, and the key never reaches a server ([docs/SHARING.md](docs/SHARING.md)).
   (`.PLG` with `.HOR` and `.LBK`), Meditron (`.mdt`), Neurosoft (`.nspack`),
   Nihon Kohden (`.EEG` with `.21E`, `.LOG` and `.PNT`) and EDF,
   plus a built-in synthetic example. Any of these can also come inside a `.zip`,
-  `.rar` or `.7z`, decompressed in the browser (libarchive in WebAssembly).
+  `.rar` or `.7z`, even zipped twice, decompressed in the browser (libarchive in WebAssembly).
 - Lets the user hide a noisy channel by clicking its name (switching montage
   and back restores it) and choose which grid lines to show.
 - Displays the tracing with keyboard shortcuts, annotations (kept in memory
