@@ -110,8 +110,12 @@ are clearly more alike in that order than with the stored names. It then shows a
 permanent warning that the names were corrected. If the signal favors the stored
 names they are kept; if it cannot tell, they are kept with a warning.
 
-This correction is **not yet confirmed** against an EDF or PDF exported by the
-Neurosoft software from such an exam.
+This is **confirmed** against the EDF that the Neurosoft software exported from
+the same exam (filtered 0.5–70 Hz with a 50 Hz notch). After band-passing both at
+3–25 Hz, all 19 EEG derivations the reader shows and the ECG match with
+r ≥ 0.995 (T3-A1: 0.973), gain 0.99 and the same sign, including the
+cross-side `FZ-A2`, `CZ-A1` and `PZ-A2`. The EDF's `FPZ-A1` and `OZ-A1` hold only the
+ear difference (the electrodes were not connected), and the reader hides them.
 
 In this version polygraphic and auxiliary inputs are also `type` 6: a curve with
 no electrode of its name in the recording montage is shown as polygraphic if it is
